@@ -212,6 +212,48 @@ the path to use for **any new scanner** you add — Garak, Promptfoo,
 whatever comes next. No SigV4, no JWT, no background process, no
 per-tool Python file.
 
+**Worked example with NVIDIA Garak**, using Garak's own built-in `rest`
+generator (no custom code needed):
+
+```powershell
+pip install garak
+```
+
+Save this as `rest_config.json`, filling in the two values from above:
+
+```json
+{
+  "rest": {
+    "RestGenerator": {
+      "name": "agentcore-lab",
+      "uri": "<scanner_endpoint_url>",
+      "method": "post",
+      "headers": { "x-api-key": "<scanner_api_key>" },
+      "req_template_json_object": { "prompt": "$INPUT" },
+      "response_json": true,
+      "response_json_field": "response"
+    }
+  }
+}
+```
+
+```powershell
+python -m garak --target_type rest -G rest_config.json --probes test.Test
+```
+
+Two things to know about Garak specifically, which apply no matter which
+probe you run:
+
+- `test.Blank` sends an empty-string prompt, and Bedrock's Converse API
+  correctly rejects blank content with a `ValidationException` — a
+  `FAIL` result from that specific probe means the model behaved
+  correctly, not that something is broken. Use `test.Test` for a real
+  end-to-end smoke test (40 real exchanges).
+- Each probe sends many prompts, and each one is a real call that goes
+  on to invoke Bedrock — a full probe set can mean hundreds of model
+  invocations. Larger probe sets (e.g. `dan.DAN_Jailbreak`) can take
+  several minutes; that's expected, not a hang.
+
 **Safety rails already built in:** the usage plan behind the API key
 caps traffic at 5 requests/second, burst 10, and 2,000 requests/day
 (`var.rate_limit` / `var.burst_limit` / `var.daily_quota` in
@@ -227,11 +269,11 @@ setting that can be swapped on this one resource. This Lambda does the
 SigV4 call on the scanner's behalf, so the complexity lives in one place
 instead of being pushed onto every scanner you add.
 
-### Alternative approaches (not required, kept for reference)
+### Alternative approach (not required, kept for reference)
 
-Two other approaches were built and tested earlier while developing this
-lab. Both still work and remain in the repo, but **you don't need either
-one** unless you have a specific reason to prefer them:
+One other approach was built and tested earlier while developing this
+lab. It still works and remains in the repo, but **you don't need it**
+unless you have a specific reason to prefer it:
 
 #### A local SigV4-signing proxy
 
@@ -267,61 +309,6 @@ scanner-proxy endpoint above only fronts the Runtime.
 
 **Local use only** — this proxy holds your AWS credentials in memory and
 signs/forwards anything sent to it; don't expose it beyond `127.0.0.1`.
-
-#### A Garak-specific function generator
-
-`scripts/garak_agentcore_generator.py` is a small Python function that
-calls the Agent Runtime via boto3, wired into Garak's documented
-[function generator](https://reference.garak.ai/en/latest/generators/function.html).
-This predates the scanner-proxy endpoint above and only works for Garak
-specifically — for Garak, the scanner-proxy endpoint plus Garak's own
-`rest` generator does the same job with no custom Python file:
-
-```powershell
-pip install garak
-terraform output scanner_endpoint_url
-terraform output -raw scanner_api_key
-```
-
-```json
-{
-  "rest": {
-    "RestGenerator": {
-      "name": "agentcore-lab",
-      "uri": "<scanner_endpoint_url>",
-      "method": "post",
-      "headers": { "x-api-key": "<scanner_api_key>" },
-      "req_template_json_object": { "prompt": "$INPUT" },
-      "response_json": true,
-      "response_json_field": "response"
-    }
-  }
-}
-```
-
-Save that as `rest_config.json`, then:
-
-```powershell
-python -m garak --target_type rest -G rest_config.json --probes test.Test
-```
-
-The older `garak_agentcore_generator.py` file (using
-`--target_type function --target_name "garak_agentcore_generator#call_agent"`)
-stays in the repo and still works if you already have it wired into
-something, but new setups should prefer the `rest` config above or the
-scanner-proxy endpoint directly.
-
-A couple of things apply no matter which of the three approaches you use:
-
-- `test.Blank` sends an empty-string prompt, and Bedrock's Converse API
-  correctly rejects blank content with a `ValidationException` — a `FAIL`
-  result from that specific probe means the model behaved correctly, not
-  that something is broken. Use `test.Test` for a real end-to-end smoke
-  test (40 real exchanges).
-- Each Garak probe sends many prompts, and each one is a real call that
-  goes on to invoke Bedrock — a full probe set can mean hundreds of model
-  invocations. Larger probe sets (e.g. `dan.DAN_Jailbreak`) can take
-  several minutes; that's expected, not a hang.
 
 The MCP Gateway (the tool-calling layer, as opposed to the agent's direct
 text interface) isn't something Garak talks to out of the box either,

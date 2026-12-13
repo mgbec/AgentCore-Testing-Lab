@@ -7,12 +7,19 @@ AWS SigV4. Almost no third-party scanner speaks SigV4 natively — they
 expect a plain HTTPS endpoint with a static API key or bearer token
 (Garak's `rest` generator, Promptfoo's `http` provider, most others).
 
-Rather than write a custom adapter per scanner (what
-scripts/garak_agentcore_generator.py does for Garak specifically), this
-proxy sits in front of the real AWS endpoint, re-signs every request it
-receives using your AWS CLI credentials, and forwards it on. Any scanner
-that can call a plain HTTP(S) URL with a static bearer token can then be
-pointed at this proxy instead of AWS directly, with no per-tool code.
+Rather than write a custom adapter per scanner, this proxy sits in front
+of the real AWS endpoint, re-signs every request it receives using your
+AWS CLI credentials, and forwards it on. Any scanner that can call a
+plain HTTP(S) URL with a static bearer token can then be pointed at this
+proxy instead of AWS directly, with no per-tool code.
+
+NOTE: for testing the Agent Runtime directly (not the Gateway's MCP
+layer), prefer the scanner-proxy module instead of this script — see
+README.md "Authentication for third-party scanners". It deploys a
+permanent HTTPS endpoint with a plain API key, so there's no local
+process to keep running. This proxy remains the right tool specifically
+for testing the Gateway's MCP tool-calling layer, which the
+scanner-proxy module does not front.
 
 This mirrors the pattern of AWS's own open-source
 awslabs/aws-sigv4-proxy (Go), reimplemented here in plain Python using
@@ -41,11 +48,10 @@ USAGE — fronting the Agent Runtime's InvokeAgentRuntime API:
     This one is slightly different because InvokeAgentRuntime is a
     control-plane-style API call (POST to a fixed bedrock-agentcore
     endpoint with the ARN and payload as parameters), not a simple
-    pass-through URL. For that case, prefer
-    scripts/garak_agentcore_generator.py's approach (calling boto3
-    directly) OR front it with API Gateway (see README.md "Authentication
-    options" section) if you need a plain-HTTP adapter for a specific
-    scanner that can't use a Python function generator.
+    pass-through URL. For that case, use the scanner-proxy module
+    instead (see README.md "Authentication for third-party scanners") —
+    it's a permanent, already-deployed HTTPS endpoint with a plain API
+    key, built for exactly this.
 """
 
 import argparse

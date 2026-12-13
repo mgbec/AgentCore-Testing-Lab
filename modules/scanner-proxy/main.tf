@@ -14,11 +14,10 @@
 # one JSON body in, one JSON body out. No SigV4, no custom code per tool,
 # no background proxy process to keep running.
 #
-# This replaces the need for a tool-specific adapter (like
-# scripts/garak_agentcore_generator.py) or a local signing proxy
-# (scripts/sigv4_proxy.py) for anyone adding a NEW scanner to this lab —
-# those two remain in the repo as documented alternatives, but this is
-# the recommended default path going forward.
+# This replaces the need for a tool-specific custom adapter for anyone
+# adding a NEW scanner to this lab. scripts/sigv4_proxy.py remains in
+# the repo as a documented alternative specifically for testing the
+# Gateway's MCP tool-calling layer, which this module does not front.
 
 data "archive_file" "scanner_proxy" {
   type        = "zip"

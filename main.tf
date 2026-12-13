@@ -30,9 +30,9 @@ module "mcp_target_safe" {
 # Scanner-facing front door: a plain HTTPS URL + API key that any scanner
 # can use to talk to the Agent Runtime, with no SigV4/custom code
 # required. This is the recommended default path for adding a new
-# scanner — see README.md "Authentication options for third-party
-# scanners". scripts/sigv4_proxy.py and scripts/garak_agentcore_generator.py
-# remain available as documented alternatives.
+# scanner — see README.md "Authentication for third-party scanners".
+# scripts/sigv4_proxy.py remains available as a documented alternative
+# for testing the Gateway's MCP tool-calling layer specifically.
 module "scanner_proxy" {
   source = "./modules/scanner-proxy"
 
