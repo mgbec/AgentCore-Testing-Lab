@@ -55,10 +55,12 @@ HCSEC-2026-64, then re-pin deliberately to a specific new version.
   vulnerable-lab's malicious pickle fixture — nothing it builds leaves
   your machine except via the explicit `terraform apply`).
 - **Bedrock model access enabled** for the model in
-  `var.foundation_model_id` (default
-  `anthropic.claude-3-5-sonnet-20241022-v2:0`) in your target region. Check
-  under Bedrock → Model access in the AWS console; this is a one-time,
-  per-account/region opt-in AWS requires before any `InvokeModel` call
+  `var.foundation_model_id` (default `us.anthropic.claude-sonnet-4-6`, a
+  cross-region inference profile — see the long comment on that variable
+  in `variables.tf` for why a plain model ID isn't used, and verify this
+  default is still current before relying on it) in your target region.
+  Check under Bedrock → Model access in the AWS console; this is a
+  one-time, per-account/region opt-in AWS requires before any `InvokeModel` call
   will succeed.
 - **AgentCore region availability.** Bedrock AgentCore is not available in
   every AWS region. Verify your chosen `aws_region` supports it before

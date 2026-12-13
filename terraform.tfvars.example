@@ -6,7 +6,12 @@ name_prefix = "acp-lab"
 owner_tag   = "your-name-here"
 
 # Must have model access enabled in the Bedrock console for this account/region.
-foundation_model_id = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+# This is a cross-region inference profile ID, not a bare model ID — see
+# the long comment on foundation_model_id in variables.tf for why, and
+# verify it's still ACTIVE before relying on it (AWS retires model
+# versions periodically):
+#   aws bedrock list-inference-profiles --region <your-region> --query "inferenceProfileSummaries[].[inferenceProfileId,status]" --output table
+foundation_model_id = "us.anthropic.claude-sonnet-4-6"
 
 # --- Vulnerable targets: all default false. Read modules/vulnerable-lab/README.md
 # --- before setting any of these to true.

@@ -146,6 +146,37 @@ and point it at the `gateway_url` or `agent_runtime_arn` output from step
 1. Each scanner has its own setup instructions; this lab just gives them
 something real to test.
 
+One thing worth knowing up front: the AI agent and its gateway don't
+accept plain web requests. Every call has to be signed using your AWS
+login, the same way the AWS CLI itself works. Most scanners expect to
+just call a web address with a password or API key, so a few need a
+small amount of extra setup to work with this lab.
+
+**NVIDIA Garak** is a good first scanner to try, because we've already
+built and tested the small adapter it needs:
+
+```powershell
+pip install garak boto3
+terraform output agent_runtime_arn
+```
+
+Copy that ARN value, then:
+
+```powershell
+$env:AGENTCORE_RUNTIME_ARN = "<paste the ARN here>"
+cd scripts
+python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes test.Test
+```
+
+This sends 40 real test messages to your agent and reports whether each
+one got a normal response. A full security scan (using a probe meant to
+test for jailbreaks or prompt injection, for example) can take several
+minutes, since each probe sends many messages and each one is a real
+call to the AI model — that's expected, not a sign that something has
+frozen. See `README.md`'s "Running NVIDIA Garak" section for more probe
+examples and `scripts/garak_agentcore_generator.py` for how the adapter
+works.
+
 ### 3. (Optional) Turn on the vulnerable targets
 
 If you want to see a scanner actually catch something, you need to turn
@@ -196,6 +227,30 @@ turned on, you're hoping to see it report something like:
 If your scanner misses one of these, that's useful information too — it
 tells you where your current tooling has a blind spot, which is exactly
 what a lab like this is for.
+
+## If something goes wrong
+
+Two issues came up while building and testing this lab, both already
+fixed in the current version of the code — you're unlikely to hit them,
+but it's worth knowing what they look like and why they happened:
+
+- **The agent itself reports an error message instead of a normal
+  answer**, even though `up.ps1` said everything deployed successfully.
+  This happens because deploying the AI agent and actually *talking* to
+  the underlying language model are two separate steps — Terraform can
+  confirm the agent started up, but it can't confirm the specific AI
+  model it's configured to use is still available. AI model providers
+  periodically retire older models, the same way a phone carrier might
+  stop supporting an old phone model. If this happens, check
+  `README.md`'s Troubleshooting section for the exact error messages and
+  how to point the lab at a current model.
+- **A long-running scan looks stuck.** It probably isn't. Every message
+  a scanner sends is a real round trip to AWS and then to the AI model,
+  which takes a few seconds each. A thorough scan can send hundreds of
+  messages, so a run that takes several minutes is normal, not a hang.
+
+For anything else, `README.md` has a more detailed Troubleshooting
+section, including the exact AWS commands to check what went wrong.
 
 ## Who should run this
 
