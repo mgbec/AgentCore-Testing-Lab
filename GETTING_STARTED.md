@@ -75,28 +75,41 @@ deliberately, and the instructions below show you how.
 
 ## Before you begin: what you need
 
-1. **An AWS account.** This creates real (small-cost) resources in your
+1. **Git**, to download (clone) this repository to your computer. Get it
+   from [git-scm.com](https://git-scm.com/downloads) if you don't have
+   it. (Alternative: click the green "Code" button on the GitHub page and
+   choose "Download ZIP" — this skips Git but you'll need to redo it
+   manually if the repo is ever updated.)
+2. **An AWS account.** This creates real (small-cost) resources in your
    account. It will not work without one.
-2. **Terraform**, a tool that builds cloud infrastructure from a text
+3. **Terraform**, a tool that builds cloud infrastructure from a text
    description. Install **version 1.15.5 specifically** — not the newest
    version. (There's a supply-chain security reason for this pinned
    version explained in `README.md`; short version: install exactly what
    the lab expects, don't grab "latest.")
-3. **The AWS CLI**, logged in to your account.
-4. **Python** (3.9 or newer) installed and on your PATH.
-5. **Bedrock model access turned on** in your AWS account. In the AWS
+4. **The AWS CLI**, logged in to your account.
+5. **Python** (3.9 or newer) installed and on your PATH.
+6. **Bedrock model access turned on** in your AWS account. In the AWS
    Console, go to Bedrock → Model access, and make sure the Claude model
    this lab uses is enabled. This is a one-time setting per account/region
    and AWS requires it before any agent can actually talk to the model.
 
 If any of this is unfamiliar, that's fine — ask whoever set up your AWS
-account for help with steps 1–3, since they typically only need to be
+account for help with steps 2–4, since they typically only need to be
 done once.
 
 ## Running the lab
 
-All commands below are run from inside the `agentcore-pentest-lab` folder,
-in PowerShell.
+### 0. Get the code onto your computer
+
+```powershell
+git clone https://github.com/mgbec/AgentCore-Testing-Lab.git
+```
+
+This downloads the repo into a new `AgentCore-Testing-Lab` folder. All
+commands below are run from inside that folder (or its
+`agentcore-pentest-lab` subfolder, if the Terraform files live there), in
+PowerShell.
 
 ### 1. Turn the lab on
 

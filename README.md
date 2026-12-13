@@ -105,12 +105,15 @@ or pass `-var` flags directly. Key variables (full list in `variables.tf`):
 
 ## Running this in your own AWS account (for other users)
 
-1. Install Terraform **1.15.5** specifically — do not use whatever
-   `latest` currently resolves to, per the HashiCorp breach note above.
-   Verify the checksum of your download against HashiCorp's published
-   SHA256SUMS for that release if you want extra assurance.
-2. Clone/copy this directory. Keep `.terraform.lock.hcl` as committed —
-   do not delete it or run `-upgrade`.
+1. Install [Git](https://git-scm.com/downloads) if you don't already have
+   it, then install Terraform **1.15.5** specifically — do not use
+   whatever `latest` currently resolves to, per the HashiCorp breach note
+   above. Verify the checksum of your download against HashiCorp's
+   published SHA256SUMS for that release if you want extra assurance.
+2. Clone this repository:
+   `git clone https://github.com/mgbec/AgentCore-Testing-Lab.git`.
+   Keep `.terraform.lock.hcl` as committed — do not delete it or run
+   `-upgrade`.
 3. Authenticate the AWS CLI to **your own** account
    (`aws configure` or `aws sso login`), with a role or user that has
    permission to create IAM roles, Lambda functions, S3 buckets, and
