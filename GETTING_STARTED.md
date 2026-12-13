@@ -108,10 +108,6 @@ deliberately, and the instructions below show you how.
    this lab uses is enabled. This is a one-time setting per account/region
    and AWS requires it before any agent can actually talk to the model.
 
-If any of this is unfamiliar, that's fine — ask whoever set up your AWS
-account for help with steps 2–4, since they typically only need to be
-done once.
-
 ## Running the lab
 
 ### 0. Get the code onto your computer
