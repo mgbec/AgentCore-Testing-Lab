@@ -15,6 +15,12 @@
 terraform.tfvars
 !terraform.tfvars.example
 
+# Scanner config files you create locally (e.g. following GETTING_STARTED.md
+# step 3) contain your real scanner_api_key — never commit these.
+rest_config.json
+scripts/rest_config.json
+*_scanner_config.json
+
 # OS/editor noise
 .DS_Store
 Thumbs.db
