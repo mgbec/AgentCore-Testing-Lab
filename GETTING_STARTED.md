@@ -177,6 +177,15 @@ frozen. See `README.md`'s "Running NVIDIA Garak" section for more probe
 examples and `scripts/garak_agentcore_generator.py` for how the adapter
 works.
 
+**Want to try a different scanner than Garak?** Instead of writing a new
+adapter for every tool, `scripts/sigv4_proxy.py` runs a small local
+"translator": you point your scanner at a normal web address on your own
+computer, and it quietly handles the AWS login step in the background
+before forwarding the request to the real lab. Most scanners that can
+call a plain web API can be pointed at this translator with no extra
+code. See `README.md`'s "Authentication options for third-party
+scanners" section for the exact command and a worked example.
+
 ### 3. (Optional) Turn on the vulnerable targets
 
 If you want to see a scanner actually catch something, you need to turn

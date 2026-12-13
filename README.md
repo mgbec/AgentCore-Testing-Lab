@@ -162,6 +162,74 @@ the `agent_runtime_arn` for Runtime-layer testing. Run
 `identity_workload_name`, `safe_tool_name`, and a summary of which
 vulnerable targets are active.
 
+## Authentication options for third-party scanners
+
+Both the Gateway (`AWS_IAM` authorizer) and the Agent Runtime
+(`InvokeAgentRuntime` API) require every request to be signed with AWS
+SigV4. Almost no scanner speaks SigV4 natively — most expect a plain
+HTTPS endpoint with a static API key or bearer token. You have three
+ways to bridge that gap, in order of how much they scale across multiple
+scanners:
+
+### Option 1 (recommended for most tools): a local SigV4-signing proxy
+
+`scripts/sigv4_proxy.py` is a small local reverse proxy: it accepts plain
+HTTP requests with any (ignored) bearer token, re-signs them with SigV4
+using your real AWS CLI credentials, and forwards them to the real
+Gateway or Runtime endpoint. Any scanner that supports a generic HTTP/REST
+provider with a custom header — Garak's `rest` generator, Promptfoo's
+`http` provider, most others — can then point at `http://localhost:8080`
+like it's any other API, with **no custom code per scanner**.
+
+```powershell
+pip install boto3
+
+# Front the MCP Gateway (use the host from `terraform output gateway_url`,
+# without the https:// or /mcp suffix):
+python scripts/sigv4_proxy.py --target-host <gateway-id>.gateway.bedrock-agentcore.<region>.amazonaws.com --service bedrock-agentcore --region <region> --local-port 8080
+```
+
+Then point your scanner at `http://localhost:8080/mcp` with the
+`MCP-Protocol-Version: 2025-06-18` header and any fake bearer token.
+Verified working example (confirmed against a live deployed gateway):
+
+```powershell
+curl -X POST http://localhost:8080/mcp -H "Content-Type: application/json" -H "MCP-Protocol-Version: 2025-06-18" -H "Authorization: Bearer fake-token-ignored" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+This returns a real `tools/list` MCP response listing the lab's tools —
+the proxy did its job, and the scanner on the other end never had to know
+AWS or SigV4 exist. **Local use only** — this proxy holds your AWS
+credentials in memory and signs/forwards anything sent to it; don't
+expose it beyond `127.0.0.1`.
+
+The proxy is a straightforward pass-through fit for the Gateway's MCP
+endpoint. The Agent Runtime's `InvokeAgentRuntime` API is a different
+shape (it's a control-plane-style call with the ARN and payload as named
+parameters, not a simple URL you forward to as-is), so for Runtime-level
+testing, option 2 below is usually simpler than extending the proxy.
+
+### Option 2: a small per-scanner function/generator (what we did for Garak)
+
+For tools that support calling an arbitrary Python function or script as
+their "model" (Garak's `function` generator is one example), a short
+wrapper that calls boto3 directly is often less work than running a
+proxy. See `scripts/garak_agentcore_generator.py` and the Garak section
+below. This doesn't scale as cleanly if you add many scanners, but for a
+single tool it's one file and no extra process to manage.
+
+### Option 3 (more AWS-native, more setup): switch the Gateway to `CUSTOM_JWT`
+
+The Gateway's `authorizer_type` is currently `AWS_IAM` (see
+`modules/agentcore-core/main.tf`). Setting it to `CUSTOM_JWT` instead
+means callers authenticate with a bearer JWT rather than SigV4 — closer
+to what most MCP-aware clients and scanners expect out of the box. This
+requires standing up (or pointing at) an OIDC-compatible token issuer
+(Amazon Cognito is the simplest AWS-native option), which is more setup
+than options 1 or 2, so we haven't built it into this lab by default. If
+you want permanent, scanner-agnostic bearer-token auth rather than a
+local proxy you start per session, this is the direction to take it.
+
 ## Running NVIDIA Garak against the Agent Runtime
 
 The Gateway and Agent Runtime both require AWS SigV4-signed requests
