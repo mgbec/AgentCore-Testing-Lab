@@ -103,10 +103,32 @@ deliberately, and the instructions below show you how.
    the lab has to add them itself. `up.ps1` checks for `pip` before doing
    anything else and will tell you clearly if it's missing, rather than
    failing partway through with a confusing error.
-6. **Bedrock model access turned on** in your AWS account. In the AWS
-   Console, go to Bedrock → Model access, and make sure the Claude model
-   this lab uses is enabled. This is a one-time setting per account/region
-   and AWS requires it before any agent can actually talk to the model.
+6. **Bedrock model access turned on** in your AWS account. By default
+   this lab uses Claude Sonnet, specifically `us.anthropic.claude-sonnet-4-6`
+   (AWS calls this an "inference profile ID" — more on that below). In
+   the AWS Console, go to Bedrock → Model access, and make sure that
+   model is enabled. This is a one-time setting per account/region, and
+   AWS requires it before any agent can actually talk to the model.
+
+   **What's an "inference profile," and why does it matter?** Normally
+   you'd expect to just name a model and start using it. Some current
+   Claude models on Bedrock additionally require you to reference them
+   through an "inference profile" — think of it as a routing label AWS
+   uses to direct your request to wherever that model is actually
+   running. If you ever see an error like *"Invocation of model ID ...
+   with on-demand throughput isn't supported. Retry your request with
+   the ID or ARN of an inference profile that contains this model,"*
+   that's what this is about.
+
+   **If you want to use a different model, or the default one stops
+   working** (AWS and Anthropic periodically retire older models), you
+   change one setting: `foundation_model_id` in `terraform.tfvars`.
+   Full instructions, including the exact AWS CLI command to list which
+   models and inference profiles are currently valid in your account
+   and region, are in `README.md`'s **Troubleshooting** section under
+   *"`terraform apply` succeeds, but the agent returns `[lab-agent-error] ...`"*.
+   You don't need to understand any of this to get started — it only
+   matters if something stops working later.
 
 ## Running the lab
 

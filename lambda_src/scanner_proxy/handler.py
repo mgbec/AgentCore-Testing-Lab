@@ -41,9 +41,17 @@ def handler(event, context):
     except json.JSONDecodeError:
         return _response(400, {"error": "Request body must be valid JSON."})
 
-    prompt = body.get("prompt")
-    if not prompt:
+    # Only reject when the "prompt" key is missing entirely, not when it's
+    # present but empty. Several Garak probes (e.g. test.Test's first
+    # case) deliberately send an empty-string prompt to see how the
+    # target handles it — rejecting that here with a 400 makes Garak's
+    # REST generator abort the whole probe run with a ConnectionError,
+    # instead of letting the Agent Runtime itself respond (Bedrock
+    # correctly rejects a blank Converse message with its own
+    # ValidationException, which is useful signal, not a proxy bug).
+    if "prompt" not in body:
         return _response(400, {"error": "Request body must include a 'prompt' field."})
+    prompt = body["prompt"]
 
     payload = json.dumps({"prompt": str(prompt)}).encode("utf-8")
 

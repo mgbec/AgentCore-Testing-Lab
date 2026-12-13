@@ -391,6 +391,26 @@ anything in the AWS console first. If a resource is stuck tainted
 without a code change to trigger a retry, `terraform taint <resource
 address>` forces a recreate on the next apply.
 
+### Garak's `rest` generator aborts with `ConnectionError: REST URI client error: 400`
+
+This happened during testing with `--probes test.Test`: Garak's first
+test case sends a deliberately **empty-string** prompt to see how the
+target handles blank input. The original `scanner-proxy` Lambda treated
+any falsy `prompt` value (including an empty string) as a missing field
+and returned `400 Bad Request` — which Garak's `rest` generator treats
+as a hard error and uses to abort the entire probe run, rather than
+recording it as one failed attempt and moving on.
+
+Already fixed in `lambda_src/scanner_proxy/handler.py`: the check is now
+`if "prompt" not in body` (is the key present at all?) instead of
+checking whether the value is empty. An empty-string prompt now reaches
+the Agent Runtime, where Bedrock's Converse API correctly rejects blank
+content with its own `ValidationException` — a `FAIL` result from that
+specific attempt means the model behaved correctly, not that something
+is broken. If you're on an older deployment and see this 400/
+`ConnectionError` combination, `terraform apply` again to pick up the
+fix (it's a Lambda-code-only change, shown as an in-place update).
+
 ## State and backend
 
 This lab uses **local Terraform state** (`terraform.tfstate` in this
