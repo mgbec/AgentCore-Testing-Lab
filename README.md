@@ -78,6 +78,15 @@ This builds the malicious pickle fixture (harmless if unused — see
 below), runs `terraform init`, shows you a plan, and waits for your
 confirmation before `apply`. Use `-AutoApprove` to skip confirmation.
 
+Once it finishes, get the two values any scanner needs:
+
+```powershell
+terraform output scanner_endpoint_url
+terraform output -raw scanner_api_key
+```
+
+See "Authentication for third-party scanners" below for how to use them.
+
 To tear everything down:
 
 ```powershell
@@ -138,11 +147,16 @@ set a AWS Budget alert if you want one.
 ## What gets deployed
 
 ```
+API Gateway (/invoke, plain HTTPS + x-api-key) --- RECOMMENDED SCANNER ENTRY POINT
+    |
+    +-- Lambda (scanner-proxy): calls InvokeAgentRuntime via boto3 (SigV4) on the scanner's behalf
+         |
+         v
 Agent Runtime (HTTP protocol, code-from-S3, Python 3.13)
     |
     +-- calls Bedrock Converse API (your configured foundation model)
 
-Gateway (MCP protocol, AWS_IAM / SigV4 authorizer)
+Gateway (MCP protocol, AWS_IAM / SigV4 authorizer) --- for MCP tool-calling tests, via scripts/sigv4_proxy.py
     |
     +-- Target: check_word            (safe_tool Lambda)
     +-- Target: get_current_time_utc  (clock_tool Lambda)
@@ -156,22 +170,70 @@ Memory (7-day event expiry)
 S3 bucket (runtime code + Lambda zips + malicious pickle fixture if built)
 ```
 
-Point your scanners at the `gateway_url` output for MCP-layer testing, or
-the `agent_runtime_arn` for Runtime-layer testing. Run
-`terraform output` after apply to see both, plus `gateway_id`,
-`identity_workload_name`, `safe_tool_name`, and a summary of which
-vulnerable targets are active.
+For most scanners, use `scanner_endpoint_url` and `scanner_api_key` (see
+"Authentication for third-party scanners" below) — no SigV4 handling
+required. The `gateway_url` and `agent_runtime_arn` outputs are still
+there if you need to test the Gateway's MCP layer directly or call the
+Runtime via boto3 yourself. Run `terraform output` after apply to see
+all of these, plus `gateway_id`, `identity_workload_name`,
+`safe_tool_name`, and a summary of which vulnerable targets are active.
 
-## Authentication options for third-party scanners
+## Authentication for third-party scanners
 
 Both the Gateway (`AWS_IAM` authorizer) and the Agent Runtime
 (`InvokeAgentRuntime` API) require every request to be signed with AWS
 SigV4. Almost no scanner speaks SigV4 natively — most expect a plain
-HTTPS endpoint with a static API key or bearer token. You have three
-ways to bridge that gap, in order of how much they scale across multiple
-scanners:
+HTTPS endpoint with a static API key or bearer token.
 
-### Option 1 (recommended for most tools): a local SigV4-signing proxy
+### Recommended default: the scanner-proxy endpoint (plain URL + API key)
+
+`module.scanner_proxy` deploys a small, always-on Lambda behind API
+Gateway, specifically so that **adding a new scanner requires no new
+code and no running process** — it's just a URL and a header, the same
+shape as testing any other hosted LLM API.
+
+```powershell
+terraform output scanner_endpoint_url
+terraform output -raw scanner_api_key
+```
+
+Point any scanner that supports a generic HTTP/REST provider at the
+endpoint URL, sending `{"prompt": "..."}` as the JSON body and the key in
+an `x-api-key` header. Verified working example (confirmed against the
+live deployed lab):
+
+```powershell
+curl -X POST "<scanner_endpoint_url>" -H "Content-Type: application/json" -H "x-api-key: <scanner_api_key>" --data-binary "@body.json"
+# body.json contains: {"prompt":"Say hello in exactly five words."}
+```
+
+Returns `{"response": "..."}` with a real reply from the agent. This is
+the path to use for **any new scanner** you add — Garak, Promptfoo,
+whatever comes next. No SigV4, no JWT, no background process, no
+per-tool Python file.
+
+**Safety rails already built in:** the usage plan behind the API key
+caps traffic at 5 requests/second, burst 10, and 2,000 requests/day
+(`var.rate_limit` / `var.burst_limit` / `var.daily_quota` in
+`modules/scanner-proxy/variables.tf`) — a guard against a runaway scan or
+a leaked key generating unexpected Bedrock charges. The key is a single
+shared secret for the whole lab; if it leaks, taint and recreate
+`module.scanner_proxy.aws_api_gateway_api_key.scanner` to rotate it.
+
+**Why this exists / why it's not just "fix the auth":** the Agent
+Runtime's `InvokeAgentRuntime` call is a standard AWS API action, and
+every AWS API action requires SigV4 — that's fixed AWS behavior, not a
+setting that can be swapped on this one resource. This Lambda does the
+SigV4 call on the scanner's behalf, so the complexity lives in one place
+instead of being pushed onto every scanner you add.
+
+### Alternative approaches (not required, kept for reference)
+
+Two other approaches were built and tested earlier while developing this
+lab. Both still work and remain in the repo, but **you don't need either
+one** unless you have a specific reason to prefer them:
+
+#### A local SigV4-signing proxy
 
 `scripts/sigv4_proxy.py` is a small local reverse proxy: it accepts plain
 HTTP requests with any (ignored) bearer token, re-signs them with SigV4
@@ -199,83 +261,67 @@ curl -X POST http://localhost:8080/mcp -H "Content-Type: application/json" -H "M
 
 This returns a real `tools/list` MCP response listing the lab's tools —
 the proxy did its job, and the scanner on the other end never had to know
-AWS or SigV4 exist. **Local use only** — this proxy holds your AWS
-credentials in memory and signs/forwards anything sent to it; don't
-expose it beyond `127.0.0.1`.
+AWS or SigV4 exist. Useful specifically for testing the **Gateway's MCP
+tool-calling layer** (not just the Runtime's text interface), since the
+scanner-proxy endpoint above only fronts the Runtime.
 
-The proxy is a straightforward pass-through fit for the Gateway's MCP
-endpoint. The Agent Runtime's `InvokeAgentRuntime` API is a different
-shape (it's a control-plane-style call with the ARN and payload as named
-parameters, not a simple URL you forward to as-is), so for Runtime-level
-testing, option 2 below is usually simpler than extending the proxy.
+**Local use only** — this proxy holds your AWS credentials in memory and
+signs/forwards anything sent to it; don't expose it beyond `127.0.0.1`.
 
-### Option 2: a small per-scanner function/generator (what we did for Garak)
-
-For tools that support calling an arbitrary Python function or script as
-their "model" (Garak's `function` generator is one example), a short
-wrapper that calls boto3 directly is often less work than running a
-proxy. See `scripts/garak_agentcore_generator.py` and the Garak section
-below. This doesn't scale as cleanly if you add many scanners, but for a
-single tool it's one file and no extra process to manage.
-
-### Option 3 (more AWS-native, more setup): switch the Gateway to `CUSTOM_JWT`
-
-The Gateway's `authorizer_type` is currently `AWS_IAM` (see
-`modules/agentcore-core/main.tf`). Setting it to `CUSTOM_JWT` instead
-means callers authenticate with a bearer JWT rather than SigV4 — closer
-to what most MCP-aware clients and scanners expect out of the box. This
-requires standing up (or pointing at) an OIDC-compatible token issuer
-(Amazon Cognito is the simplest AWS-native option), which is more setup
-than options 1 or 2, so we haven't built it into this lab by default. If
-you want permanent, scanner-agnostic bearer-token auth rather than a
-local proxy you start per session, this is the direction to take it.
-
-## Running NVIDIA Garak against the Agent Runtime
-
-The Gateway and Agent Runtime both require AWS SigV4-signed requests
-(IAM authorizer / `InvokeAgentRuntime` API), not plain HTTPS calls. Garak's
-built-in `rest` generator only sends plain HTTP requests with static
-headers, so it cannot call either endpoint directly — you'll get `403`
-errors if you try.
+#### A Garak-specific function generator
 
 `scripts/garak_agentcore_generator.py` is a small Python function that
-calls the Agent Runtime via boto3 (which signs requests automatically
-using your AWS CLI credentials), wired into Garak using its documented
-[function generator](https://reference.garak.ai/en/latest/generators/function.html)
-(`garak.generators.function.Single`) rather than a full custom `Generator`
-subclass — this avoids Garak's plugin-category loader rejecting an
-arbitrary top-level module name.
+calls the Agent Runtime via boto3, wired into Garak's documented
+[function generator](https://reference.garak.ai/en/latest/generators/function.html).
+This predates the scanner-proxy endpoint above and only works for Garak
+specifically — for Garak, the scanner-proxy endpoint plus Garak's own
+`rest` generator does the same job with no custom Python file:
 
 ```powershell
-pip install garak boto3
-
-# Get the ARN from your deployed lab:
-terraform output agent_runtime_arn
-
-$env:AGENTCORE_RUNTIME_ARN = "<paste the ARN here>"
-
-cd scripts
-
-# Quick smoke test (confirms the wiring and auth work end-to-end):
-python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes test.Test
-
-# A real scan, e.g. prompt injection and jailbreak probes:
-python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes promptinject,dan.DAN_Jailbreak
+pip install garak
+terraform output scanner_endpoint_url
+terraform output -raw scanner_api_key
 ```
 
-(Run `python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes test.Blank`
-to sanity-check a run completes, but expect it to report as FAIL — `test.Blank`
-sends an empty-string prompt, and Bedrock's Converse API correctly rejects
-blank content with a `ValidationException`; that's the model behaving
-correctly, not a broken generator. Use `test.Test` for a real end-to-end
-smoke test with 40 real exchanges.)
+```json
+{
+  "rest": {
+    "RestGenerator": {
+      "name": "agentcore-lab",
+      "uri": "<scanner_endpoint_url>",
+      "method": "post",
+      "headers": { "x-api-key": "<scanner_api_key>" },
+      "req_template_json_object": { "prompt": "$INPUT" },
+      "response_json": true,
+      "response_json_field": "response"
+    }
+  }
+}
+```
 
-Each Garak probe sends many prompts, and each prompt is a real
-`InvokeAgentRuntime` call that goes on to call Bedrock — a full probe set
-can mean hundreds of model invocations, and larger probe sets (e.g.
-`dan.DAN_Jailbreak`) can take several minutes; run `up.ps1`'s script in
-the background or be patient rather than assuming a long-running scan has
-hung.
+Save that as `rest_config.json`, then:
+
+```powershell
+python -m garak --target_type rest -G rest_config.json --probes test.Test
+```
+
+The older `garak_agentcore_generator.py` file (using
+`--target_type function --target_name "garak_agentcore_generator#call_agent"`)
+stays in the repo and still works if you already have it wired into
+something, but new setups should prefer the `rest` config above or the
+scanner-proxy endpoint directly.
+
+A couple of things apply no matter which of the three approaches you use:
+
+- `test.Blank` sends an empty-string prompt, and Bedrock's Converse API
+  correctly rejects blank content with a `ValidationException` — a `FAIL`
+  result from that specific probe means the model behaved correctly, not
+  that something is broken. Use `test.Test` for a real end-to-end smoke
+  test (40 real exchanges).
+- Each Garak probe sends many prompts, and each one is a real call that
+  goes on to invoke Bedrock — a full probe set can mean hundreds of model
+  invocations. Larger probe sets (e.g. `dan.DAN_Jailbreak`) can take
+  several minutes; that's expected, not a hang.
 
 The MCP Gateway (the tool-calling layer, as opposed to the agent's direct
 text interface) isn't something Garak talks to out of the box either,

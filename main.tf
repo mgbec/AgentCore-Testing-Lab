@@ -27,6 +27,20 @@ module "mcp_target_safe" {
   gateway_role_name = module.agentcore_core.gateway_role_name
 }
 
+# Scanner-facing front door: a plain HTTPS URL + API key that any scanner
+# can use to talk to the Agent Runtime, with no SigV4/custom code
+# required. This is the recommended default path for adding a new
+# scanner — see README.md "Authentication options for third-party
+# scanners". scripts/sigv4_proxy.py and scripts/garak_agentcore_generator.py
+# remain available as documented alternatives.
+module "scanner_proxy" {
+  source = "./modules/scanner-proxy"
+
+  name_prefix       = var.name_prefix
+  aws_region        = var.aws_region
+  agent_runtime_arn = module.agentcore_core.agent_runtime_arn
+}
+
 module "vulnerable_lab" {
   source = "./modules/vulnerable-lab"
   count  = var.enable_vulnerable_targets ? 1 : 0

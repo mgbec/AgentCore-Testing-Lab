@@ -35,6 +35,17 @@ output "vulnerable_targets_enabled" {
   }
 }
 
+output "scanner_endpoint_url" {
+  description = "Plain HTTPS URL for scanners (Garak, Promptfoo, etc.) to POST {\"prompt\": \"...\"} to. Send the API key in the x-api-key header — get it with `terraform output -raw scanner_api_key`. This is the recommended way to connect a new scanner; see README.md."
+  value       = module.scanner_proxy.endpoint_url
+}
+
+output "scanner_api_key" {
+  description = "API key for the scanner-facing endpoint. Sensitive — retrieve with `terraform output -raw scanner_api_key`, not plain `terraform output`, so it doesn't get accidentally logged."
+  value       = module.scanner_proxy.api_key_value
+  sensitive   = true
+}
+
 output "any_vulnerable_target_active" {
   description = "Single boolean used by scripts/down.ps1 to decide whether to print a loud warning."
   value = (

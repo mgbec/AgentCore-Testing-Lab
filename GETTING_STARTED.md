@@ -136,36 +136,62 @@ This will:
 Nothing is created until you confirm. Read the plan if you're curious —
 it's a preview, not a commitment.
 
-When it finishes, it prints a list of **outputs**, including a URL called
-`gateway_url`. That's the address your security scanners will point at.
+When it finishes, it prints a list of **outputs**. The two you need for
+step 2 are `scanner_endpoint_url` and `scanner_api_key`.
 
-### 2. Point a scanner at it
-
-Pick a tool from your list (Garak, Promptfoo, Cisco MCP Scanner, etc.)
-and point it at the `gateway_url` or `agent_runtime_arn` output from step
-1. Each scanner has its own setup instructions; this lab just gives them
-something real to test.
-
-One thing worth knowing up front: the AI agent and its gateway don't
-accept plain web requests. Every call has to be signed using your AWS
-login, the same way the AWS CLI itself works. Most scanners expect to
-just call a web address with a password or API key, so a few need a
-small amount of extra setup to work with this lab.
-
-**NVIDIA Garak** is a good first scanner to try, because we've already
-built and tested the small adapter it needs:
+### 2. Get your web address and password
 
 ```powershell
-pip install garak boto3
-terraform output agent_runtime_arn
+terraform output scanner_endpoint_url
+terraform output -raw scanner_api_key
 ```
 
-Copy that ARN value, then:
+That's it. The first command gives you a normal web address. The second
+gives you a password-like key (the `-raw` flag just makes it print
+cleanly, without extra quote marks). Together, these two values are all
+any scanner needs to talk to this lab — think of it like signing up for
+an account on a website and getting an API key, the same way you would
+for any other online service.
+
+Behind the scenes, there's a reason this needs explaining at all: AWS's
+AI agent service normally requires every request to carry a special
+cryptographic signature tied to your AWS login, which almost no
+scanning tool knows how to produce. This lab quietly handles that
+signature for you, so from a scanner's point of view, testing this lab
+looks exactly like testing any other AI service on the internet.
+
+### 3. Point a scanner at it
+
+Any scanner that can send a normal web request with a header works here.
+**NVIDIA Garak** is a good first one to try:
 
 ```powershell
-$env:AGENTCORE_RUNTIME_ARN = "<paste the ARN here>"
-cd scripts
-python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes test.Test
+pip install garak
+```
+
+Save this as a file named `rest_config.json`, replacing the two
+placeholders with the values from step 2:
+
+```json
+{
+  "rest": {
+    "RestGenerator": {
+      "name": "agentcore-lab",
+      "uri": "PASTE scanner_endpoint_url HERE",
+      "method": "post",
+      "headers": { "x-api-key": "PASTE scanner_api_key HERE" },
+      "req_template_json_object": { "prompt": "$INPUT" },
+      "response_json": true,
+      "response_json_field": "response"
+    }
+  }
+}
+```
+
+Then run:
+
+```powershell
+python -m garak --target_type rest -G rest_config.json --probes test.Test
 ```
 
 This sends 40 real test messages to your agent and reports whether each
@@ -173,20 +199,11 @@ one got a normal response. A full security scan (using a probe meant to
 test for jailbreaks or prompt injection, for example) can take several
 minutes, since each probe sends many messages and each one is a real
 call to the AI model — that's expected, not a sign that something has
-frozen. See `README.md`'s "Running NVIDIA Garak" section for more probe
-examples and `scripts/garak_agentcore_generator.py` for how the adapter
-works.
+frozen. See `README.md`'s "Authentication for third-party scanners"
+section for more detail and for how to test other scanners the same
+way.
 
-**Want to try a different scanner than Garak?** Instead of writing a new
-adapter for every tool, `scripts/sigv4_proxy.py` runs a small local
-"translator": you point your scanner at a normal web address on your own
-computer, and it quietly handles the AWS login step in the background
-before forwarding the request to the real lab. Most scanners that can
-call a plain web API can be pointed at this translator with no extra
-code. See `README.md`'s "Authentication options for third-party
-scanners" section for the exact command and a worked example.
-
-### 3. (Optional) Turn on the vulnerable targets
+### 4. (Optional) Turn on the vulnerable targets
 
 If you want to see a scanner actually catch something, you need to turn
 on the vulnerable module. **Read
@@ -200,7 +217,7 @@ terraform apply -var="enable_vulnerable_targets=true" -var="enable_overprivilege
 You can mix and match which specific vulnerable tool to turn on; see
 `variables.tf` for the full list of toggles. Each one is independent.
 
-### 4. Turn the lab off when you're done
+### 5. Turn the lab off when you're done
 
 ```powershell
 .\scripts\down.ps1
