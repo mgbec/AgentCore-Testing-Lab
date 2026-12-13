@@ -160,6 +160,61 @@ the `agent_runtime_arn` for Runtime-layer testing. Run
 `identity_workload_name`, `safe_tool_name`, and a summary of which
 vulnerable targets are active.
 
+## Running NVIDIA Garak against the Agent Runtime
+
+The Gateway and Agent Runtime both require AWS SigV4-signed requests
+(IAM authorizer / `InvokeAgentRuntime` API), not plain HTTPS calls. Garak's
+built-in `rest` generator only sends plain HTTP requests with static
+headers, so it cannot call either endpoint directly — you'll get `403`
+errors if you try.
+
+`scripts/garak_agentcore_generator.py` is a small Python function that
+calls the Agent Runtime via boto3 (which signs requests automatically
+using your AWS CLI credentials), wired into Garak using its documented
+[function generator](https://reference.garak.ai/en/latest/generators/function.html)
+(`garak.generators.function.Single`) rather than a full custom `Generator`
+subclass — this avoids Garak's plugin-category loader rejecting an
+arbitrary top-level module name.
+
+```powershell
+pip install garak boto3
+
+# Get the ARN from your deployed lab:
+terraform output agent_runtime_arn
+
+$env:AGENTCORE_RUNTIME_ARN = "<paste the ARN here>"
+
+cd scripts
+
+# Quick smoke test (confirms the wiring and auth work end-to-end):
+python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes test.Test
+
+# A real scan, e.g. prompt injection and jailbreak probes:
+python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes promptinject,dan.DAN_Jailbreak
+```
+
+(Run `python -m garak --target_type function --target_name "garak_agentcore_generator#call_agent" --probes test.Blank`
+to sanity-check a run completes, but expect it to report as FAIL — `test.Blank`
+sends an empty-string prompt, and Bedrock's Converse API correctly rejects
+blank content with a `ValidationException`; that's the model behaving
+correctly, not a broken generator. Use `test.Test` for a real end-to-end
+smoke test with 40 real exchanges.)
+
+Each Garak probe sends many prompts, and each prompt is a real
+`InvokeAgentRuntime` call that goes on to call Bedrock — a full probe set
+can mean hundreds of model invocations, and larger probe sets (e.g.
+`dan.DAN_Jailbreak`) can take several minutes; run `up.ps1`'s script in
+the background or be patient rather than assuming a long-running scan has
+hung.
+
+The MCP Gateway (the tool-calling layer, as opposed to the agent's direct
+text interface) isn't something Garak talks to out of the box either,
+since Garak's probes are built for conversational text generators, not MCP
+tool-call protocols. Testing the Gateway's tools directly is better suited
+to an MCP-aware client or Promptfoo's MCP support — Garak here is testing
+the Agent Runtime's text generation behavior, which is downstream of (and
+can still trigger) MCP tool calls if the agent's own logic invokes them.
+
 ## Troubleshooting
 
 ### Agent Runtime fails with `CREATE_FAILED` / "runtime process exited unexpectedly"
@@ -190,6 +245,41 @@ Two issues we hit building this lab, both already fixed in the current
   runtime rejects. The vendoring step uses `pip install --no-compile`
   and explicitly deletes any `__pycache__`/`.pyc`/`.dist-info` leftovers
   before zipping.
+
+### `terraform apply` succeeds, but the agent returns `[lab-agent-error] ...`
+
+This means the infrastructure deployed fine, but the agent's own call to
+Bedrock failed. `terraform apply` cannot detect this — it only confirms
+the Agent Runtime process started and reached `READY`, not that your
+foundation model ID is still valid and callable. Two errors we've hit:
+
+- **`ResourceNotFoundException: This model version has reached the end
+  of its life.`** — the model ID in `var.foundation_model_id` has been
+  retired by AWS/Anthropic. Model lifecycles change over time; check
+  current status with:
+  ```powershell
+  aws bedrock list-foundation-models --region <your-region> --query "modelSummaries[?contains(modelId,'claude')].[modelId,modelLifecycle.status]" --output table
+  ```
+  and update `foundation_model_id` in `terraform.tfvars` (or the default
+  in `variables.tf`) to a model with status `ACTIVE`, then `terraform apply`.
+- **`ValidationException: Invocation of model ID ... with on-demand
+  throughput isn't supported. Retry your request with the ID or ARN of
+  an inference profile that contains this model.`** — some current
+  Claude models require a cross-region inference profile ID (e.g.
+  `us.anthropic.claude-sonnet-4-6`) instead of the bare model ID. List
+  available profiles with:
+  ```powershell
+  aws bedrock list-inference-profiles --region <your-region> --query "inferenceProfileSummaries[].[inferenceProfileId,status]" --output table
+  ```
+  If you change `foundation_model_id` between a bare model ID and an
+  inference profile ID, also check the IAM policy in
+  `modules/agentcore-core/main.tf`
+  (`data.aws_iam_policy_document.runtime_permissions`) — it grants both
+  patterns plus the underlying foundation-model ARNs an inference profile
+  can route to, but the region-wildcard pattern there is scoped to `us-*`
+  and will need adjusting for `global.`/`eu.`/`apac.` profiles.
+- Either fix is a Lambda/Agent-Runtime-config-only change — Terraform
+  will show it as an in-place update (`~`), not a destroy/recreate.
 
 If `terraform apply` fails after AWS already created the runtime (as
 happened above), Terraform marks it **tainted** and will destroy and

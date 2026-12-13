@@ -19,9 +19,40 @@ variable "owner_tag" {
 }
 
 variable "foundation_model_id" {
-  description = "Bedrock foundation model ID used by the AgentCore Runtime's agent. Must be a model you have enabled access to in the Bedrock console for this account/region."
+  description = <<-EOT
+    Bedrock foundation model ID used by the AgentCore Runtime's agent. Must
+    be a model you have enabled access to in the Bedrock console for this
+    account/region (Bedrock -> Model access).
+
+    IMPORTANT: Anthropic/AWS periodically retire older model versions.
+    The original default used here (anthropic.claude-3-5-sonnet-20241022-v2:0)
+    reached end-of-life and now fails at invocation time with
+    ResourceNotFoundException, even though `terraform apply` succeeds —
+    Terraform has no way to detect this at plan/apply time, since the
+    model ID itself is valid syntax and the failure only happens when the
+    deployed agent actually calls bedrock:Converse.
+
+    Before relying on the default below, verify it's still ACTIVE in your
+    account/region:
+      aws bedrock list-foundation-models --region <your-region> --query "modelSummaries[?contains(modelId,'claude')].[modelId,modelLifecycle.status]" --output table
+
+    NOTE ON INFERENCE PROFILES: several current Claude models (including
+    the default below) cannot be invoked directly by model ID with
+    on-demand throughput — Bedrock requires a cross-region inference
+    profile ID instead, or you'll hit:
+      ValidationException: Invocation of model ID ... with on-demand
+      throughput isn't supported. Retry your request with the ID or ARN
+      of an inference profile that contains this model.
+    This is why the default value below is an inference profile ID
+    (prefixed "us."), not a bare foundation-model ID. Check available
+    profiles with:
+      aws bedrock list-inference-profiles --region <your-region> --query "inferenceProfileSummaries[].[inferenceProfileId,status]" --output table
+    If you set this to a bare foundation-model ID instead, also update
+    the IAM policy in modules/agentcore-core/main.tf
+    (data.aws_iam_policy_document.runtime_permissions) accordingly.
+  EOT
   type        = string
-  default     = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+  default     = "us.anthropic.claude-sonnet-4-6"
 }
 
 # ----------------------------------------------------------------------------

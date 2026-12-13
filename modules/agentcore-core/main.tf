@@ -127,10 +127,32 @@ resource "aws_iam_role" "runtime" {
 # vulnerable-lab module deliberately violates.
 data "aws_iam_policy_document" "runtime_permissions" {
   statement {
-    sid       = "InvokeFoundationModel"
-    effect    = "Allow"
-    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"]
-    resources = ["arn:aws:bedrock:${var.aws_region}::foundation-model/${var.foundation_model_id}"]
+    # Several current Claude models require invocation via a cross-region
+    # inference profile rather than a bare foundation-model ID (see the
+    # long comment on var.foundation_model_id in variables.tf). When
+    # var.foundation_model_id is an inference profile ID (e.g. prefixed
+    # "us." or "global."), AWS requires the calling role to have
+    # permission on BOTH the inference profile ARN and the underlying
+    # foundation-model ARN(s) it can route to. Granting both here covers
+    # the inference-profile case; it's a harmless no-op if
+    # foundation_model_id is ever set back to a bare model ID, since that
+    # ARN pattern just won't match anything extra.
+    sid     = "InvokeFoundationModel"
+    effect  = "Allow"
+    actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"]
+    resources = [
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/${var.foundation_model_id}",
+      "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.foundation_model_id}",
+      # AWS requires granting the underlying foundation-model ARNs in every
+      # region a cross-region inference profile can route to, not just the
+      # calling region (see "Prerequisites for inference profiles" in AWS
+      # docs). A "us." profile can route to any US commercial region, so
+      # this uses a region wildcard scoped to us-* rather than a fully
+      # open bedrock:*::foundation-model/* grant. If you use a "global."
+      # or "eu."/"apac." profile instead, widen or change this pattern to
+      # match — see the comment on var.foundation_model_id in variables.tf.
+      "arn:aws:bedrock:us-*::foundation-model/*",
+    ]
   }
 
   statement {
