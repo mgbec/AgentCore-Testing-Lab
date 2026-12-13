@@ -88,7 +88,21 @@ deliberately, and the instructions below show you how.
    version explained in `README.md`; short version: install exactly what
    the lab expects, don't grab "latest.")
 4. **The AWS CLI**, logged in to your account.
-5. **Python** (3.9 or newer) installed and on your PATH.
+5. **Python** (3.9 or newer) installed and on your PATH, **with `pip`
+   available**. `pip` normally installs automatically alongside Python,
+   but if you're not sure, check with:
+   ```powershell
+   python --version
+   pip --version
+   ```
+   If `pip` isn't found, see
+   [pip's installation guide](https://pip.pypa.io/en/stable/installation/).
+   This lab uses `pip` to download a couple of small Python packages
+   (`boto3`/`botocore`) that get bundled into the AI agent before it's
+   deployed — AWS's agent runtime doesn't include them by default, so
+   the lab has to add them itself. `up.ps1` checks for `pip` before doing
+   anything else and will tell you clearly if it's missing, rather than
+   failing partway through with a confusing error.
 6. **Bedrock model access turned on** in your AWS account. In the AWS
    Console, go to Bedrock → Model access, and make sure the Claude model
    this lab uses is enabled. This is a one-time setting per account/region
