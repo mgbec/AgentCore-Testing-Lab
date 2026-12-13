@@ -1,0 +1,5 @@
+# boto3 is already present in the AgentCore Python managed runtime image,
+# listed here for clarity/documentation only. If a future runtime version
+# does not bundle it, uncomment the line below and vendor dependencies into
+# the zip per AWS's code_configuration packaging instructions before apply.
+# boto3>=1.34.0

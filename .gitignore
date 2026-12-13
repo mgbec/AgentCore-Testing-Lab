@@ -1,0 +1,41 @@
+# Terraform local state — contains resource details; never commit
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# .terraform.lock.hcl is INTENTIONALLY NOT ignored — it pins exact provider
+# checksums. Given the HashiCorp CI breach (HCSEC-2026-64), commit this file
+# so every clone gets the same verified provider build. See README.md.
+
+# Build artifacts (lambda zips, malicious pickle fixture)
+.build/
+
+# Variable files that may contain account-specific overrides
+*.auto.tfvars
+terraform.tfvars
+!terraform.tfvars.example
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python build artifacts (e.g. if build_malicious_pickle.py is run with
+# different cwd/tooling that leaves caches behind)
+__pycache__/
+*.pyc
+
+# Terraform crash logs and override files
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform plan files saved locally (scripts/up.ps1 creates tfplan)
+tfplan
+*.tfplan

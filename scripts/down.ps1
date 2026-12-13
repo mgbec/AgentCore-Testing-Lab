@@ -1,0 +1,58 @@
+<#
+.SYNOPSIS
+    Tear down the AgentCore pentest lab.
+
+.DESCRIPTION
+    Warns loudly if any vulnerable-by-design target is currently active
+    before proceeding, then runs terraform destroy.
+
+.PARAMETER VulnerableOnly
+    Only destroy the vulnerable-lab module, leaving the safe baseline
+    (Agent Runtime, Gateway, Memory, safe tools) running.
+
+.PARAMETER AutoApprove
+    Skip the interactive destroy confirmation. Use with care.
+#>
+param(
+    [switch]$VulnerableOnly,
+    [switch]$AutoApprove
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+Write-Host "== AgentCore Pentest Lab: down ==" -ForegroundColor Cyan
+
+Push-Location $repoRoot
+try {
+    $vulnActive = terraform output -raw any_vulnerable_target_active 2>$null
+    if ($vulnActive -eq "true") {
+        Write-Host ""
+        Write-Host "*** One or more VULNERABLE-BY-DESIGN targets are currently active: ***" -ForegroundColor Yellow
+        terraform output -json vulnerable_targets_enabled 2>$null
+        Write-Host ""
+    }
+
+    if ($VulnerableOnly) {
+        Write-Host "-- Destroying vulnerable-lab module only --"
+        if ($AutoApprove) {
+            terraform destroy -target=module.vulnerable_lab -auto-approve
+        } else {
+            terraform destroy -target=module.vulnerable_lab
+        }
+    } else {
+        Write-Host "-- Destroying entire lab (core + vulnerable targets if any) --"
+        if ($AutoApprove) {
+            terraform destroy -auto-approve
+        } else {
+            terraform destroy
+        }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "terraform destroy failed" }
+
+    Write-Host ""
+    Write-Host "== Done. Verify in the AWS console that no AgentCore/Lambda/S3 resources remain tagged Project=agentcore-pentest-lab. ==" -ForegroundColor Green
+}
+finally {
+    Pop-Location
+}

@@ -1,0 +1,16 @@
+# Copy this file to terraform.tfvars and edit as needed.
+# terraform.tfvars is gitignored — safe to put account-specific values here.
+
+aws_region  = "us-east-1"
+name_prefix = "acp-lab"
+owner_tag   = "your-name-here"
+
+# Must have model access enabled in the Bedrock console for this account/region.
+foundation_model_id = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+
+# --- Vulnerable targets: all default false. Read modules/vulnerable-lab/README.md
+# --- before setting any of these to true.
+enable_vulnerable_targets        = false
+enable_overprivileged_tool       = false
+enable_poisoned_tool_description = false
+enable_pickle_model_endpoint     = false
