@@ -27,12 +27,72 @@ resource "aws_s3_bucket_public_access_block" "artifacts" {
 
 # ----------------------------------------------------------------------------
 # Agent Runtime code package (zipped from lambda_src/runtime_agent)
+#
+# IMPORTANT: unlike the Lambda-based tools in this lab, the AgentCore
+# Python managed runtime image does NOT bundle boto3/botocore. A first
+# deployment of this lab failed with:
+#   ModuleNotFoundError: No module named 'boto3'
+# (visible in the "build-logs-*" CloudWatch log stream under
+# /aws/bedrock-agentcore/runtimes/<name>-DEFAULT — check that log stream
+# first if this resource ever fails to reach READY again).
+#
+# Fix: vendor boto3/botocore into a staging directory with `pip install
+# --target` before zipping, instead of assuming they're preinstalled.
+# This runs automatically on every `terraform apply` via the null_resource
+# below — no manual step required.
 # ----------------------------------------------------------------------------
+
+resource "null_resource" "vendor_runtime_agent_deps" {
+  triggers = {
+    requirements_hash = filemd5("${path.module}/../../lambda_src/runtime_agent/requirements.txt")
+    main_py_hash      = filemd5("${path.module}/../../lambda_src/runtime_agent/main.py")
+  }
+
+  provisioner "local-exec" {
+    # --platform/--only-binary ensure we pull manylinux wheels even when
+    # building on Windows/macOS, since the AgentCore runtime executes on
+    # Linux. boto3/botocore are pure-Python (no compiled extensions), so
+    # this is safe without needing a Linux build host.
+    #
+    # Uses the PowerShell interpreter explicitly with each argument passed
+    # separately (rather than one quoted shell string) to avoid pip
+    # receiving literal quote characters as part of the path on Windows.
+    interpreter = ["PowerShell", "-Command"]
+    command     = <<-EOT
+      $ErrorActionPreference = 'Stop'
+      $target = '${replace(abspath("${path.module}/../../.build/runtime_agent_vendored"), "'", "''")}'
+      $req = '${replace(abspath("${path.module}/../../lambda_src/runtime_agent/requirements.txt"), "'", "''")}'
+      if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+      New-Item -ItemType Directory -Path $target -Force | Out-Null
+      pip install --no-compile --target $target --platform manylinux2014_x86_64 --implementation cp --python-version 3.13 --only-binary=:all: -r $req
+      if ($LASTEXITCODE -ne 0) { throw "pip install failed with exit code $LASTEXITCODE" }
+      Get-ChildItem -Path $target -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
+      Get-ChildItem -Path $target -Recurse -Filter '*.pyc' | Remove-Item -Force
+      Get-ChildItem -Path $target -Recurse -Directory -Filter '*.dist-info' | Remove-Item -Recurse -Force
+    EOT
+  }
+}
+
+resource "null_resource" "stage_runtime_agent_source" {
+  triggers = {
+    main_py_hash = filemd5("${path.module}/../../lambda_src/runtime_agent/main.py")
+    vendor_id    = null_resource.vendor_runtime_agent_deps.id
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["PowerShell", "-Command"]
+    command     = "Copy-Item -Path '${replace(abspath("${path.module}/../../lambda_src/runtime_agent/main.py"), "'", "''")}' -Destination '${replace(abspath("${path.module}/../../.build/runtime_agent_vendored/main.py"), "'", "''")}' -Force"
+  }
+
+  depends_on = [null_resource.vendor_runtime_agent_deps]
+}
 
 data "archive_file" "runtime_agent" {
   type        = "zip"
-  source_dir  = "${path.module}/../../lambda_src/runtime_agent"
+  source_dir  = "${path.module}/../../.build/runtime_agent_vendored"
   output_path = "${path.module}/../../.build/runtime_agent.zip"
+
+  depends_on = [null_resource.stage_runtime_agent_source]
 }
 
 resource "aws_s3_object" "runtime_agent_code" {

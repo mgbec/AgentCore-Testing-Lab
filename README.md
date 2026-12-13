@@ -160,6 +160,44 @@ the `agent_runtime_arn` for Runtime-layer testing. Run
 `identity_workload_name`, `safe_tool_name`, and a summary of which
 vulnerable targets are active.
 
+## Troubleshooting
+
+### Agent Runtime fails with `CREATE_FAILED` / "runtime process exited unexpectedly"
+
+Check the `build-logs-*` stream in the CloudWatch log group
+`/aws/bedrock-agentcore/runtimes/<name>-DEFAULT` first — it has the actual
+Python traceback, which `terraform apply`'s error message does not
+include.
+
+```powershell
+aws logs describe-log-streams --log-group-name "/aws/bedrock-agentcore/runtimes/<agent_runtime_id>-DEFAULT" --region <your-region>
+aws logs get-log-events --log-group-name "/aws/bedrock-agentcore/runtimes/<agent_runtime_id>-DEFAULT" --log-stream-name <build-logs-stream-name> --region <your-region>
+```
+
+Two issues we hit building this lab, both already fixed in the current
+`modules/agentcore-core/main.tf`:
+
+- **`ModuleNotFoundError: No module named 'boto3'`** — the AgentCore
+  Python managed runtime image does not bundle boto3/botocore. The fix
+  (already in this repo) vendors them into `.build/runtime_agent_vendored/`
+  via `pip install --target` before zipping, so you shouldn't hit this
+  on a fresh clone. If you add new dependencies to
+  `lambda_src/runtime_agent/requirements.txt`, Terraform will re-vendor
+  them automatically on the next `apply`.
+- **"Your artifact contains Python cache files that are incompatible
+  with the target runtime"** — pip can leave behind `__pycache__`/`.pyc`
+  files compiled for your local Python version, which the Linux-based
+  runtime rejects. The vendoring step uses `pip install --no-compile`
+  and explicitly deletes any `__pycache__`/`.pyc`/`.dist-info` leftovers
+  before zipping.
+
+If `terraform apply` fails after AWS already created the runtime (as
+happened above), Terraform marks it **tainted** and will destroy and
+recreate it on the next `apply` — you don't need to manually delete
+anything in the AWS console first. If a resource is stuck tainted
+without a code change to trigger a retry, `terraform taint <resource
+address>` forces a recreate on the next apply.
+
 ## State and backend
 
 This lab uses **local Terraform state** (`terraform.tfstate` in this

@@ -1,5 +1,7 @@
-# boto3 is already present in the AgentCore Python managed runtime image,
-# listed here for clarity/documentation only. If a future runtime version
-# does not bundle it, uncomment the line below and vendor dependencies into
-# the zip per AWS's code_configuration packaging instructions before apply.
-# boto3>=1.34.0
+# boto3/botocore are NOT preinstalled in the Bedrock AgentCore Python
+# managed runtime image (confirmed by a CREATE_FAILED deployment with
+# "ModuleNotFoundError: No module named 'boto3'" — see the comment in
+# modules/agentcore-core/main.tf above the null_resource that vendors
+# these). Terraform installs these into .build/runtime_agent_vendored/
+# automatically on every apply; you do not need to run pip yourself.
+boto3>=1.34.0,<2.0.0
