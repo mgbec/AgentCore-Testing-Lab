@@ -213,7 +213,7 @@ placeholders with the values from step 2:
 Then run:
 
 ```powershell
-python -m garak --target_type rest -G rest_config.json --probes test.Test
+python -m garak --target_type rest -G rest_config.json --spec probes.test.Test
 ```
 
 This sends 40 real test messages to your agent and reports whether each

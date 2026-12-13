@@ -238,7 +238,7 @@ Save this as `rest_config.json`, filling in the two values from above:
 ```
 
 ```powershell
-python -m garak --target_type rest -G rest_config.json --probes test.Test
+python -m garak --target_type rest -G rest_config.json --spec probes.test.Test
 ```
 
 Two things to know about Garak specifically, which apply no matter which
@@ -393,7 +393,7 @@ address>` forces a recreate on the next apply.
 
 ### Garak's `rest` generator aborts with `ConnectionError: REST URI client error: 400`
 
-This happened during testing with `--probes test.Test`: Garak's first
+This happened during testing with `--spec probes.test.Test`: Garak's first
 test case sends a deliberately **empty-string** prompt to see how the
 target handles blank input. The original `scanner-proxy` Lambda treated
 any falsy `prompt` value (including an empty string) as a missing field
