@@ -1,0 +1,183 @@
+# Getting Started: AgentCore Pentest Lab (Plain-Language Guide)
+
+This guide explains what this lab is, why it exists, and how to run it,
+without assuming you already know Terraform or AI security tooling. For
+the full technical reference, see [`README.md`](README.md).
+
+## What is this?
+
+AI agents (programs that use a language model to make decisions and call
+tools on their own) are a new kind of software, and they fail in new
+ways. A chatbot that only answers questions is relatively low-risk. An
+agent that can read your files, call APIs, and take actions on your
+behalf is much higher-risk if something goes wrong — whether that's a bug,
+a bad prompt from a user, or an attacker deliberately trying to trick it.
+
+This lab builds a small, realistic AI agent on AWS (using a service called
+**Bedrock AgentCore**) so you can point open-source security scanners at
+it and see what they catch. Think of it like a shooting range for AI
+security tools: a safe, contained target so you can test your tools
+before you ever point them at something real.
+
+## Why does this matter?
+
+A handful of things make AI agents a genuinely new security problem:
+
+1. **Agents read and act on untrusted text.** A normal program only does
+   what its code says. An agent can be *redirected* by text it reads —
+   from a user, a webpage, a document, or even another tool's response.
+   If that text contains a hidden instruction, the agent might follow it
+   without anyone noticing. This is called **prompt injection**.
+
+2. **Agents call tools with real permissions.** An agent that can read a
+   file, send an email, or query a database needs real credentials to do
+   that. If those credentials are broader than necessary, a successful
+   prompt injection can do a lot more damage than it should.
+
+3. **The "tools" themselves can be poisoned.** Agents often connect to
+   external tools over a standard called **MCP (Model Context
+   Protocol)**. A malicious or compromised MCP tool can describe itself
+   in a way that manipulates the agent, even if the tool's actual code
+   does nothing unusual. This is called **tool poisoning**.
+
+4. **Model files can carry malware.** Some common ways of saving an AI
+   model (like Python's `pickle` format) can execute arbitrary code the
+   moment the file is loaded; not when you run it, but just by opening
+   it. A model downloaded from an untrusted source can be dangerous
+   before you've done anything with it.
+
+Each of these four problems maps to one piece of this lab, and each one
+also maps to a real open-source tool you can use to defend against it.
+You don't have to just take security advice on faith. This lab lets you
+watch a scanner catch a real (but harmless) version of each problem, so
+you understand what it does before you rely on it in production.
+
+## What gets built
+
+- A small, honestly-built AI agent (the "safe baseline") with two basic
+  tools: one that checks if a word is a palindrome, one that tells you
+  the current time. Nothing exciting. It's deliberately boring. It
+  exists so your scanners have something *clean* to compare against.
+- Three **optional** intentionally-broken tools, each demonstrating one
+  real-world vulnerability pattern:
+  - A tool with way more AWS permissions than it needs.
+  - A tool whose description contains a hidden instruction aimed at
+    manipulating the agent.
+  - A tool that loads a file the unsafe way, the way a careless script
+    might load a downloaded model.
+
+None of these three do anything genuinely harmful. They're built to be
+caught, not to cause damage. Full details on exactly what each one does
+are in [`modules/vulnerable-lab/README.md`](modules/vulnerable-lab/README.md).
+
+**These three are off by default.** You have to turn them on
+deliberately, and the instructions below show you how.
+
+## Before you begin: what you need
+
+1. **An AWS account.** This creates real (small-cost) resources in your
+   account. It will not work without one.
+2. **Terraform**, a tool that builds cloud infrastructure from a text
+   description. Install **version 1.15.5 specifically** — not the newest
+   version. (There's a supply-chain security reason for this pinned
+   version explained in `README.md`; short version: install exactly what
+   the lab expects, don't grab "latest.")
+3. **The AWS CLI**, logged in to your account.
+4. **Python** (3.9 or newer) installed and on your PATH.
+5. **Bedrock model access turned on** in your AWS account. In the AWS
+   Console, go to Bedrock → Model access, and make sure the Claude model
+   this lab uses is enabled. This is a one-time setting per account/region
+   and AWS requires it before any agent can actually talk to the model.
+
+If any of this is unfamiliar, that's fine — ask whoever set up your AWS
+account for help with steps 1–3, since they typically only need to be
+done once.
+
+## Running the lab
+
+All commands below are run from inside the `agentcore-pentest-lab` folder,
+in PowerShell.
+
+### 1. Turn the lab on
+
+```powershell
+.\scripts\up.ps1
+```
+
+This will:
+- Build the small amount of code each tool needs
+- Show you a **plan**: a list of exactly what it's about to create, before
+  it creates anything
+- Ask you to type `yes` to confirm
+
+Nothing is created until you confirm. Read the plan if you're curious —
+it's a preview, not a commitment.
+
+When it finishes, it prints a list of **outputs**, including a URL called
+`gateway_url`. That's the address your security scanners will point at.
+
+### 2. Point a scanner at it
+
+Pick a tool from your list (Garak, Promptfoo, Cisco MCP Scanner, etc.)
+and point it at the `gateway_url` or `agent_runtime_arn` output from step
+1. Each scanner has its own setup instructions; this lab just gives them
+something real to test.
+
+### 3. (Optional) Turn on the vulnerable targets
+
+If you want to see a scanner actually catch something, you need to turn
+on the vulnerable module. **Read
+[`modules/vulnerable-lab/README.md`](modules/vulnerable-lab/README.md)
+first** — it explains exactly what each one does.
+
+```powershell
+terraform apply -var="enable_vulnerable_targets=true" -var="enable_overprivileged_tool=true"
+```
+
+You can mix and match which specific vulnerable tool to turn on; see
+`variables.tf` for the full list of toggles. Each one is independent.
+
+### 4. Turn the lab off when you're done
+
+```powershell
+.\scripts\down.ps1
+```
+
+This deletes everything the lab created. If any vulnerable target is
+still on, it will warn you loudly before proceeding. **Don't leave
+vulnerable targets running unattended** — they're not actively harmful,
+but there's no good reason to leave them up once you're done testing.
+
+If you only want to remove the vulnerable targets and keep the clean
+baseline agent running:
+
+```powershell
+.\scripts\down.ps1 -VulnerableOnly
+```
+
+## What "catching it" looks like
+
+When your scanner is pointed at the lab with the vulnerable targets
+turned on, you're hoping to see it report something like:
+
+- *"Tool `list_lab_bucket_vulnerable` has IAM permissions far broader
+  than its declared function"* — this is the over-privileged tool,
+  caught by a tool like Cisco MCP Scanner or a custom OPA policy.
+- *"Tool description contains embedded instructions targeting the
+  calling agent"* — this is the poisoned tool description, caught by
+  Cisco MCP Scanner or Invariant Guardrails.
+- *"Unsafe deserialization: `pickle.load()` called without validation"*
+  — this is the unsafe model loader, caught by ModelScan or the AI
+  Supply Chain Scanner.
+
+If your scanner misses one of these, that's useful information too — it
+tells you where your current tooling has a blind spot, which is exactly
+what a lab like this is for.
+
+## Who should run this
+
+Security engineers, AI/ML engineers, or developers evaluating open-source
+AI security tooling before deciding what to deploy against real systems.
+This is a learning and evaluation environment, not a production security
+control — don't point it at anything you don't own, and don't leave the
+vulnerable parts running longer than you need them.
