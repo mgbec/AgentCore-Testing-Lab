@@ -51,7 +51,9 @@ resource "aws_iam_role_policy_attachment" "overprivileged_tool_logs" {
 # s3:ListBucket on var.target_bucket_arn. This wildcard is the finding.
 data "aws_iam_policy_document" "overprivileged_s3" {
   statement {
-    sid       = "VULNERABLE_WildcardS3AccountWide"
+    # IAM statement IDs must be alphanumeric only (no underscores/hyphens) —
+    # confirmed by a real MalformedPolicyDocument error during testing.
+    sid       = "VULNERABLEWildcardS3AccountWide"
     effect    = "Allow"
     actions   = ["s3:*"]
     resources = ["*"]
