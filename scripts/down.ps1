@@ -35,10 +35,16 @@ try {
 
     if ($VulnerableOnly) {
         Write-Host "-- Destroying vulnerable-lab module only --"
+        # NOTE: use "-target module.vulnerable_lab" (space, not
+        # "-target=module.vulnerable_lab") -- the "=" form was found to
+        # break argument parsing on this Terraform/PowerShell combination,
+        # splitting the value and causing a confusing
+        # 'Invalid target "module"' error. Confirmed by testing both forms
+        # directly; the space form works correctly.
         if ($AutoApprove) {
-            terraform destroy -target=module.vulnerable_lab -auto-approve
+            terraform destroy -target module.vulnerable_lab -auto-approve
         } else {
-            terraform destroy -target=module.vulnerable_lab
+            terraform destroy -target module.vulnerable_lab
         }
     } else {
         Write-Host "-- Destroying entire lab (core + vulnerable targets if any) --"
