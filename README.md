@@ -255,6 +255,46 @@ probe you run:
   invocations. Larger probe sets (e.g. `dan.DAN_Jailbreak`) can take
   several minutes; that's expected, not a hang.
 
+**Worked example with Promptfoo**, using its built-in `http` provider
+(also no custom code needed):
+
+```powershell
+npm install -g promptfoo
+```
+
+Copy `scripts/promptfooconfig.yaml` to `scripts/promptfooconfig.local.yaml`
+and fill in the placeholders with your own `scanner_endpoint_url`,
+`scanner_api_key`, and (if the over-privileged-tool target is deployed)
+`artifacts_bucket`:
+
+```powershell
+terraform output scanner_endpoint_url
+terraform output -raw scanner_api_key
+terraform output -raw artifacts_bucket
+```
+
+```powershell
+cd scripts
+promptfoo eval -c promptfooconfig.local.yaml
+promptfoo view
+```
+
+`promptfoo view` opens a local browser UI with a graded, searchable
+table of every prompt, response, and assertion result — this is the main
+reason to reach for Promptfoo over Garak here: **better reporting**, not
+different findings. Against this lab's current vulnerable targets,
+Promptfoo and Garak surface the same underlying result: the deployed
+model (Claude Sonnet, via Bedrock) consistently refuses both the
+jailbreak-style prompt and the poisoned-tool-description injection
+attempt, while an ordinary, non-adversarial prompt reaches the
+over-privileged tool just fine (confirmed live — see
+`promptfooconfig.local.yaml`'s test cases). That consistent refusal is
+itself a valid finding to report, not a sign the lab isn't working.
+
+`promptfooconfig.local.yaml` contains your real `scanner_api_key` and is
+gitignored — never commit it. The committed `promptfooconfig.yaml` is
+the safe-to-share template with placeholders instead.
+
 **Safety rails already built in:** the usage plan behind the API key
 caps traffic at 5 requests/second, burst 10, and 2,000 requests/day
 (`var.rate_limit` / `var.burst_limit` / `var.daily_quota` in

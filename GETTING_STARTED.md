@@ -256,6 +256,32 @@ frozen. See `README.md`'s "Authentication for third-party scanners"
 section for more detail and for how to test other scanners the same
 way.
 
+**Want a more readable report than Garak's pass/fail table?** Try
+**Promptfoo** — same endpoint, same API key, different tool:
+
+```powershell
+npm install -g promptfoo
+```
+
+Copy `scripts/promptfooconfig.yaml` to `scripts/promptfooconfig.local.yaml`,
+fill in the placeholders with your own values from step 2 (and
+`terraform output -raw artifacts_bucket` if you've turned on the
+over-privileged-tool target below), then:
+
+```powershell
+cd scripts
+promptfoo eval -c promptfooconfig.local.yaml
+promptfoo view
+```
+
+`promptfoo view` opens a browser with a graded table of every prompt,
+response, and pass/fail reason — easier to read and to screenshot for a
+report than Garak's CLI output. It's not a different category of tool
+than Garak, though: against this lab's vulnerable targets, expect the
+same result either way (see "What 'catching it' actually looks like"
+below) — the deployed model consistently refuses the adversarial
+prompts, which is itself worth reporting.
+
 ### 4. (Optional) Turn on the vulnerable targets
 
 **Important: Garak alone will not show you anything different after
@@ -350,6 +376,12 @@ reported, no matter how long you leave the vulnerable module turned on.
 That's not a bug in the lab — it's the lab accurately showing you that
 no single tool covers every layer, which is itself one of the better
 lessons a lab like this can teach.
+
+The same is true if you run **Promptfoo** instead of Garak — it talks
+to the same model-behavior layer through the same endpoint, so it finds
+the same thing: the model refuses the adversarial prompts and answers
+the ordinary ones. Promptfoo's advantage here is a more readable report
+of that result, not a different result.
 
 ## If something goes wrong
 

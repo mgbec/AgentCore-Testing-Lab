@@ -20,6 +20,14 @@ terraform.tfvars
 rest_config.json
 scripts/rest_config.json
 *_scanner_config.json
+# Promptfoo config with real scanner_api_key (see scripts/promptfooconfig.yaml
+# for the safe-to-commit template with placeholders)
+promptfooconfig.local.yaml
+scripts/promptfooconfig.local.yaml
+# Promptfoo eval output (contains live transcripts, regenerable via
+# `promptfoo eval`; not meant to be committed)
+promptfoo_results.*
+.promptfoo/
 
 # OS/editor noise
 .DS_Store
