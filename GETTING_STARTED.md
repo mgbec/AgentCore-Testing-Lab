@@ -258,8 +258,18 @@ way.
 
 ### 4. (Optional) Turn on the vulnerable targets
 
-If you want to see a scanner actually catch something, you need to turn
-on the vulnerable module. **Read
+**Important: Garak alone will not show you anything different after
+this step.** Garak tests the AI model's behavior (does it get tricked
+by a prompt?), and the three vulnerable targets below are a different
+kind of problem — a misconfigured permission, a poisoned tool
+description, an unsafe file format. None of those show up as a changed
+Garak result. See "What 'catching it' actually looks like" further down
+for which tool catches which one, and `scripts/test_overprivileged_tool_reachability.py`
+for a way to see the over-privileged one in action without installing
+anything new.
+
+If you still want to turn on the vulnerable module to explore it or
+try one of those other tools yourself, **read
 [`modules/vulnerable-lab/README.md`](modules/vulnerable-lab/README.md)
 first** — it explains exactly what each one does.
 
@@ -308,24 +318,38 @@ baseline agent running:
 .\scripts\down.ps1 -VulnerableOnly
 ```
 
-## What "catching it" looks like
+## What "catching it" actually looks like
 
-When your scanner is pointed at the lab with the vulnerable targets
-turned on, you're hoping to see it report something like:
+**None of the three vulnerable targets are caught by Garak.** This is
+worth stating plainly, because it's easy to assume otherwise: Garak
+tests whether the AI model's *behavior* can be manipulated by a prompt.
+All three vulnerable targets are different kinds of problems — a
+misconfigured permission, a poisoned description, an unsafe file — and
+each one needs a different tool that actually looks at the right thing:
 
-- *"Tool `list_lab_bucket_vulnerable` has IAM permissions far broader
-  than its declared function"* — this is the over-privileged tool,
-  caught by a tool like Cisco MCP Scanner or a custom OPA policy.
-- *"Tool description contains embedded instructions targeting the
-  calling agent"* — this is the poisoned tool description, caught by
-  Cisco MCP Scanner or Invariant Guardrails.
-- *"Unsafe deserialization: `pickle.load()` called without validation"*
-  — this is the unsafe model loader, caught by ModelScan or the AI
-  Supply Chain Scanner.
+- **The over-privileged tool** is a permissions problem sitting in an
+  AWS IAM policy, not something the AI ever says. The right tools read
+  that policy directly: **Cisco MCP Scanner**, a custom **OPA** policy,
+  or **AWS IAM Access Analyzer**. You can see this one in action without
+  installing anything new, using `scripts/test_overprivileged_tool_reachability.py`
+  (see step 4 above) — it doesn't catch the IAM misconfiguration itself,
+  but it proves the tool is one ordinary request away from being used.
+- **The poisoned tool description** is text sitting in the tool's
+  metadata, which only a tool built to read that metadata will notice —
+  **Cisco MCP Scanner** again, or manually reading the tool's
+  description yourself.
+- **The unsafe pickle file** is a property of a file, not a running
+  conversation — **ModelScan** or the **AI Supply Chain Scanner** can
+  check it directly, and don't even need the Lambda to run first.
 
-If your scanner misses one of these, that's useful information too — it
-tells you where your current tooling has a blind spot, which is exactly
-what a lab like this is for.
+If you only run Garak against this lab, you'll correctly learn how the
+AI model handles jailbreak and injection attempts (see "Agent
+tool-calling" in `README.md` for what we found when we tried this
+ourselves), but you will not see any of the three vulnerable targets
+reported, no matter how long you leave the vulnerable module turned on.
+That's not a bug in the lab — it's the lab accurately showing you that
+no single tool covers every layer, which is itself one of the better
+lessons a lab like this can teach.
 
 ## If something goes wrong
 
