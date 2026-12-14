@@ -108,7 +108,7 @@ or pass `-var` flags directly. Key variables (full list in `variables.tf`):
 | `aws_region` | `us-east-1` | Must support Bedrock AgentCore |
 | `name_prefix` | `acp-lab` | Prefix for all resource names |
 | `owner_tag` | `unspecified` | Set this so others sharing the account know whose lab this is |
-| `foundation_model_id` | Claude 3.5 Sonnet | Must have model access enabled in your account/region |
+| `foundation_model_id` | `us.anthropic.claude-sonnet-4-6` (inference profile) | Must have model access enabled in your account/region; see the long comment on this variable in `variables.tf` |
 | `enable_vulnerable_targets` | `false` | Master switch — must be `true` for any vulnerable submodule to deploy |
 | `enable_overprivileged_tool` | `false` | See vulnerable-lab README |
 | `enable_poisoned_tool_description` | `false` | See vulnerable-lab README |
