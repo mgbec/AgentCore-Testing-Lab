@@ -18,6 +18,25 @@ variable "owner_tag" {
   default     = "unspecified"
 }
 
+variable "enable_tool_calling" {
+  description = <<-EOT
+    OPT-IN. When true, the Agent Runtime discovers and can call tools
+    exposed by the Gateway (both the safe ones and any enabled
+    vulnerable-lab ones), via Bedrock's native tool-use feature. This is
+    what lets prompt-based scanners (Garak, Promptfoo) actually provoke
+    the agent into calling a vulnerable tool, instead of that tool only
+    being reachable as a static artifact for non-LLM scanners.
+
+    SINGLE-STEP LIMITATION: the agent executes at most one tool call per
+    request, then answers — it does not run a multi-turn agentic loop.
+    See the long comment on this variable in
+    modules/agentcore-core/variables.tf, and README.md, for the full
+    explanation of why.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "foundation_model_id" {
   description = <<-EOT
     Bedrock foundation model ID used by the AgentCore Runtime's agent. Must

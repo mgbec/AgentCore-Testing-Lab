@@ -161,6 +161,18 @@ data "aws_iam_policy_document" "runtime_permissions" {
     actions   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/bedrock-agentcore/*"]
   }
+
+  # Only needed when var.enable_tool_calling = true, but granting it
+  # unconditionally is harmless (it's scoped to this one Gateway, and
+  # the agent code only calls InvokeGateway when the toggle is on). This
+  # avoids a conditional IAM policy document, which would otherwise force
+  # a role-policy replacement every time the toggle flips.
+  statement {
+    sid       = "InvokeOwnGateway"
+    effect    = "Allow"
+    actions   = ["bedrock-agentcore:InvokeGateway"]
+    resources = [aws_bedrockagentcore_gateway.lab.gateway_arn]
+  }
 }
 
 resource "aws_iam_role_policy" "runtime_permissions" {
@@ -194,6 +206,12 @@ resource "aws_bedrockagentcore_agent_runtime" "lab" {
   environment_variables = {
     FOUNDATION_MODEL_ID = var.foundation_model_id
     AWS_REGION          = var.aws_region
+    # Gateway tool-calling is OPT-IN (default off). When enabled, the
+    # agent discovers and calls MCP tools exposed by this same Gateway —
+    # see the ENABLE_TOOL_CALLING comment on var.enable_tool_calling in
+    # variables.tf for why, and README.md for the single-step limitation.
+    ENABLE_TOOL_CALLING = tostring(var.enable_tool_calling)
+    GATEWAY_URL         = aws_bedrockagentcore_gateway.lab.gateway_url
   }
 
   network_configuration {

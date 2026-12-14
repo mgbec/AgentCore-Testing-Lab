@@ -17,6 +17,7 @@ module "agentcore_core" {
   name_prefix         = var.name_prefix
   aws_region          = var.aws_region
   foundation_model_id = var.foundation_model_id
+  enable_tool_calling = var.enable_tool_calling
 }
 
 module "mcp_target_safe" {

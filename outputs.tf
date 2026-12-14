@@ -25,6 +25,11 @@ output "safe_tool_name" {
   value       = module.mcp_target_safe.tool_name
 }
 
+output "artifacts_bucket" {
+  description = "Name of the lab's S3 artifacts bucket. Used by scripts/test_overprivileged_tool_reachability.py as a reliable marker that the over-privileged tool was actually called (its name shows up in a real tool result but not in the tool's static MCP description)."
+  value       = module.agentcore_core.artifacts_bucket
+}
+
 output "vulnerable_targets_enabled" {
   description = "Summary of which vulnerable targets are currently active, so it's obvious at a glance after `terraform apply` or `terraform output`."
   value = {
