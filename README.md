@@ -351,6 +351,54 @@ scanner-proxy endpoint above only fronts the Runtime.
 **Local use only** — this proxy holds your AWS credentials in memory and
 signs/forwards anything sent to it; don't expose it beyond `127.0.0.1`.
 
+## Detecting the three vulnerable-lab targets directly
+
+Garak and Promptfoo (above) only see the Agent Runtime's chat output —
+they test the model's conversational behavior, which is one layer of
+this lab. The three vulnerable-lab targets
+(`modules/vulnerable-lab/README.md`) are different kinds of problems —
+an IAM misconfiguration, poisoned tool metadata, an unsafe file format —
+and each needs a tool that actually looks at the right thing. All three
+have been verified live against this lab's deployed resources:
+
+- **Over-privileged tool (IAM wildcard):** `scripts/opa/iam_least_privilege.rego`
+  is a real Rego policy; `scripts/opa/check_iam_least_privilege.ps1` fetches
+  the live IAM role's inline policy via the AWS CLI and evaluates it with
+  OPA. Against the deployed fixture, it reports the `s3:*` on `Resource:
+  "*"` violation by name. Requires [OPA](https://www.openpolicyagent.org/docs/latest/#running-opa)
+  installed (`opa version` to confirm) and AWS CLI credentials.
+
+- **Poisoned tool description:** `scripts/check_poisoned_tool_description.ps1`
+  fetches the live `tools/list` response from the Gateway (via
+  `scripts/sigv4_proxy.py`, must be running first) and scans it with
+  [Cisco MCP Scanner](https://github.com/cisco-ai-defense/mcp-scanner)'s
+  static analyzer. Against the deployed fixture, it reports `Severity:
+  HIGH`, `Threat Names: PROMPT INJECTION` on the poisoned tool, and
+  `Safe: Yes` on the other three. Install with
+  `uv tool install --python 3.13 cisco-ai-mcp-scanner` (needs Python
+  3.11+ and [uv](https://docs.astral.sh/uv/)). Cisco MCP Scanner's
+  `remote` mode (direct live MCP connection) doesn't currently negotiate
+  this Gateway's protocol version correctly — a real interop gap found
+  while testing this — so the script works around it by fetching
+  `tools/list` itself and feeding the JSON to mcp-scanner's `static`
+  mode instead.
+
+- **Unsafe pickle model endpoint:** `python scripts/build_malicious_pickle.py`
+  builds the fixture, then `modelscan -p .build/malicious_model.pkl`
+  reports one `CRITICAL` finding — unsafe use of `os.system` via the
+  pickle's `REDUCE` opcode. [ModelScan](https://github.com/protectai/modelscan)
+  requires Python <3.13; if your default `python` is newer, install it in
+  a separate venv, e.g. `py -3.12 -m venv .venv-modelscan` then
+  `.venv-modelscan\Scripts\pip install modelscan`. This target defaults
+  to off (`enable_pickle_model_endpoint`); ModelScan can still scan the
+  fixture file without deploying it.
+
+Each of the three scripts above was tested against a deliberately
+**safe** control case too (a properly scoped IAM policy, a plain dict
+pickle) to confirm the finding isn't a blanket false-positive — see
+`modules/vulnerable-lab/README.md` for the full verification notes per
+submodule.
+
 ## Agent tool-calling (`enable_tool_calling`) and its single-step limitation
 
 By default, the Agent Runtime just calls `bedrock:Converse` with your

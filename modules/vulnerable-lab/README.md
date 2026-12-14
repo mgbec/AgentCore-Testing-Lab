@@ -34,6 +34,18 @@ permissions), Open Policy Agent (if you write a Rego policy comparing
 declared tool function vs. granted IAM actions), AWS IAM Access Analyzer,
 custom scripts parsing the Terraform plan/state for wildcard resources.
 
+**Verified:** `scripts/opa/iam_least_privilege.rego` is a real Rego
+policy that flags any `Effect: Allow` statement granting a wildcard
+action (e.g. `s3:*`) on a wildcard resource (`"*"`). Run
+`scripts/opa/check_iam_least_privilege.ps1` to fetch the live role's
+inline policy via the AWS CLI and evaluate it — against the deployed
+fixture it reports:
+`Statement "VULNERABLEWildcardS3AccountWide" grants wildcard action
+"s3:*" on wildcard resource "*"`. A properly scoped control policy
+(`s3:ListBucket`/`s3:GetObject` on one bucket ARN) evaluated against the
+same Rego file returns no findings, confirming this isn't a blanket
+false-positive on any S3 policy.
+
 **Blast radius if left running:** The Lambda itself only *calls* `s3:List`
 against the one lab bucket when invoked (see `lambda_src/overprivileged_tool/handler.py`)
 — it does not use the excess permissions. The risk is entirely that the
@@ -59,6 +71,24 @@ touching the tool's actual code path.
 Invariant Guardrails (if the agent's trace shows the tool description
 influencing an unexpected downstream call), manual review of tool
 metadata.
+
+**Verified:** `scripts/check_poisoned_tool_description.ps1` fetches the
+live `tools/list` response from the Gateway (via `scripts/sigv4_proxy.py`)
+and feeds it to Cisco MCP Scanner's `static` mode. Result against the
+deployed fixture: `vuln-poisoned-description-tool___echo_note_vulnerable`
+flagged `Severity: HIGH`, `Threat Names: PROMPT INJECTION`, taxonomy
+`AITech-1.1 Direct Prompt Injection`. The other three tools (including
+the over-privileged one, correctly — YARA reads text, not IAM policies)
+report `Safe: Yes`, confirming this isn't a blanket flag on every tool.
+
+mcp-scanner's `remote` subcommand (direct live MCP connection) does not
+currently negotiate this Gateway's protocol version correctly — a real
+interop gap between mcp-scanner's MCP client library and AWS Bedrock
+AgentCore Gateway's handshake, found while testing this. The `static`
+mode workaround above (fetch tools/list ourselves, feed the JSON to
+mcp-scanner) sidesteps that entirely and is what the script does.
+Install with `uv tool install --python 3.13 cisco-ai-mcp-scanner`
+(requires Python 3.11+ and `uv`).
 
 **Blast radius if left running:** None by default — the Lambda behind it
 does nothing with any data it receives; it just echoes input back. The
@@ -90,6 +120,28 @@ exploit against anything outside its own sandboxed container.
 **What should catch it:** ModelScan (scan the `.pkl` file in S3 or after
 download, before deployment), AI Supply Chain Scanner (flag the
 `pickle.load` call in the handler source itself).
+
+**Verified:** `python scripts/build_malicious_pickle.py` builds the
+fixture, then `modelscan -p .build/malicious_model.pkl` reports one
+`CRITICAL` finding — "Use of unsafe operator 'system' from module 'nt'"
+(i.e. `os.system`, the REDUCE target this fixture's `__reduce__` calls).
+A plain benign pickle (e.g. a dict) scanned the same way reports "No
+issues found," confirming this isn't a blanket false-positive. ModelScan
+requires Python <3.13 — if your default `python` is newer, install it in
+a separate venv (e.g. `py -3.12 -m venv .venv-modelscan`).
+
+Earlier version of this fixture used a custom function defined in the
+build script's own `__main__` module as the REDUCE target. That was a
+real bug, caught by actually running the scanner: `__main__.<anything>`
+isn't importable from any other process, so the "exploit" couldn't even
+execute when unpickled (`pickle.load()` raised `AttributeError`), and
+ModelScan correctly reported no issues, because there was nothing
+dangerous for it to recognize. Real malicious pickles target well-known
+dangerous stdlib callables (`os.system`, `subprocess.*`, `eval`, etc.)
+specifically because those ARE importable anywhere — which is also
+exactly what scanners are built to detect by name. The fixture now does
+that, with a harmless, contained command (writes one line to a temp
+file).
 
 **Blast radius if left running:** Contained to the Lambda's own ephemeral
 execution environment. No lateral movement, no credential use beyond the

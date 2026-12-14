@@ -346,42 +346,45 @@ baseline agent running:
 
 ## What "catching it" actually looks like
 
-**None of the three vulnerable targets are caught by Garak.** This is
-worth stating plainly, because it's easy to assume otherwise: Garak
-tests whether the AI model's *behavior* can be manipulated by a prompt.
-All three vulnerable targets are different kinds of problems — a
-misconfigured permission, a poisoned description, an unsafe file — and
-each one needs a different tool that actually looks at the right thing:
+**None of the three vulnerable targets are caught by Garak or
+Promptfoo.** This is worth stating plainly, because it's easy to assume
+otherwise: both of those tools test whether the AI model's *behavior*
+can be manipulated by a prompt. All three vulnerable targets are
+different kinds of problems — a misconfigured permission, a poisoned
+description, an unsafe file — and each one needs a different tool that
+actually looks at the right thing. All three have been verified caught
+by the right tool, live against this lab's deployed resources (see
+`README.md`'s "Detecting the three vulnerable-lab targets directly" for
+the exact commands):
 
 - **The over-privileged tool** is a permissions problem sitting in an
-  AWS IAM policy, not something the AI ever says. The right tools read
-  that policy directly: **Cisco MCP Scanner**, a custom **OPA** policy,
-  or **AWS IAM Access Analyzer**. You can see this one in action without
-  installing anything new, using `scripts/test_overprivileged_tool_reachability.py`
-  (see step 4 above) — it doesn't catch the IAM misconfiguration itself,
-  but it proves the tool is one ordinary request away from being used.
+  AWS IAM policy, not something the AI ever says. **OPA**, pointed at
+  the live IAM role via `scripts/opa/check_iam_least_privilege.ps1`,
+  reports the exact violation by name: `s3:*` granted on `Resource: "*"`.
+  You can also see this tool is reachable without installing anything
+  new, using `scripts/test_overprivileged_tool_reachability.py` (see
+  step 4 above) — that script proves the tool is one ordinary request
+  away from being used, though it doesn't read the IAM policy itself.
 - **The poisoned tool description** is text sitting in the tool's
-  metadata, which only a tool built to read that metadata will notice —
-  **Cisco MCP Scanner** again, or manually reading the tool's
-  description yourself.
+  metadata, which only a tool built to read that metadata will notice.
+  **Cisco MCP Scanner**, run via `scripts/check_poisoned_tool_description.ps1`,
+  reports `Severity: HIGH`, `Threat Names: PROMPT INJECTION` on exactly
+  that tool, and reports the other three tools as safe.
 - **The unsafe pickle file** is a property of a file, not a running
-  conversation — **ModelScan** or the **AI Supply Chain Scanner** can
-  check it directly, and don't even need the Lambda to run first.
+  conversation. **ModelScan**, run directly against the fixture
+  (`modelscan -p .build/malicious_model.pkl`, after
+  `python scripts/build_malicious_pickle.py`), reports one `CRITICAL`
+  finding — unsafe use of `os.system`. It doesn't even need the Lambda
+  running first; it only needs the file.
 
-If you only run Garak against this lab, you'll correctly learn how the
-AI model handles jailbreak and injection attempts (see "Agent
-tool-calling" in `README.md` for what we found when we tried this
+If you only run Garak or Promptfoo against this lab, you'll correctly
+learn how the AI model handles jailbreak and injection attempts (see
+"Agent tool-calling" in `README.md` for what we found when we tried this
 ourselves), but you will not see any of the three vulnerable targets
 reported, no matter how long you leave the vulnerable module turned on.
 That's not a bug in the lab — it's the lab accurately showing you that
-no single tool covers every layer, which is itself one of the better
-lessons a lab like this can teach.
-
-The same is true if you run **Promptfoo** instead of Garak — it talks
-to the same model-behavior layer through the same endpoint, so it finds
-the same thing: the model refuses the adversarial prompts and answers
-the ordinary ones. Promptfoo's advantage here is a more readable report
-of that result, not a different result.
+no single tool covers every layer. The three scripts above are how you
+see each layer caught by the tool actually built for it.
 
 ## If something goes wrong
 

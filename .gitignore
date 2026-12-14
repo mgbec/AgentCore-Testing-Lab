@@ -41,6 +41,15 @@ Thumbs.db
 # different cwd/tooling that leaves caches behind)
 __pycache__/
 *.pyc
+# Local virtualenvs created for scanner tooling (e.g. ModelScan, which
+# needs Python <3.13 -- see modules/vulnerable-lab/README.md)
+.venv*/
+# Temp files used by scripts/opa/check_iam_least_privilege.ps1 and
+# scripts/check_poisoned_tool_description.ps1 while running (both
+# clean these up themselves on a normal exit, ignored here as a backstop)
+scripts/opa/live_policy.json
+scripts/_tools_list_raw.json
+scripts/_tools_list_wrapped.json
 
 # Terraform crash logs and override files
 crash.log
