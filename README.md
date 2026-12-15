@@ -310,13 +310,15 @@ setting that can be swapped on this one resource. This Lambda does the
 SigV4 call on the scanner's behalf, so the complexity lives in one place
 instead of being pushed onto every scanner you add.
 
-### Alternative approach (not required, kept for reference)
+### A local SigV4-signing proxy (required for Gateway/MCP-layer testing)
 
-One other approach was built and tested earlier while developing this
-lab. It still works and remains in the repo, but **you don't need it**
-unless you have a specific reason to prefer it:
-
-#### A local SigV4-signing proxy
+The scanner-proxy endpoint above only fronts the **Agent Runtime** (the
+chat interface). If you want to test the **Gateway's MCP layer**
+directly — including `scripts/check_poisoned_tool_description.ps1`,
+which depends on this — you need this proxy running first. It isn't
+optional for that script; it's the only way anything in this lab talks
+to the Gateway's `tools/list`/`tools/call` without a scanner having to
+implement SigV4 itself.
 
 `scripts/sigv4_proxy.py` is a small local reverse proxy: it accepts plain
 HTTP requests with any (ignored) bearer token, re-signs them with SigV4
