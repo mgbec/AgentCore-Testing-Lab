@@ -141,12 +141,17 @@ a scanner, and does the real AWS-signed call on the scanner's behalf.
 So your AWS login never leaves your own machine, and the scanner never
 needs to know AWS or SigV4 exist at all.
 
-There's a third, optional authentication path if you want to test the
-Gateway's individual tools directly instead of the chat agent —
-`scripts/sigv4_proxy.py`, which uses your AWS login the same way
-Terraform does, just for a different target. See `README.md`'s
-"Authentication for third-party scanners" section if you get to that
-point; it's not needed for the steps below.
+There's a third path, `scripts/sigv4_proxy.py`, which uses your AWS
+login the same way Terraform does, just for a different target: the
+Gateway's individual tools, instead of the chat agent. It's optional for
+the steps below — you don't need it to deploy the lab or run Garak/
+Promptfoo against the Agent Runtime. But it is **required**, not
+optional, the moment you want to verify the poisoned-tool-description
+target with Cisco MCP Scanner
+(`scripts/check_poisoned_tool_description.ps1`) — that script has no
+other way to reach the Gateway's tool metadata, since the scanner-proxy
+above only fronts the Runtime, not the Gateway. See `README.md`'s
+"Authentication for third-party scanners" section for how to start it.
 
 ## Before you begin: what you need
 
@@ -406,7 +411,10 @@ the exact commands):
   metadata, which only a tool built to read that metadata will notice.
   **Cisco MCP Scanner**, run via `scripts/check_poisoned_tool_description.ps1`,
   reports `Severity: HIGH`, `Threat Names: PROMPT INJECTION` on exactly
-  that tool, and reports the other three tools as safe.
+  that tool, and reports the other three tools as safe. This script
+  needs `scripts/sigv4_proxy.py` running first (see "Two separate kinds
+  of 'logging in'" above) — it's the only way to reach the Gateway's
+  tool metadata directly.
 - **The unsafe pickle file** is a property of a file, not a running
   conversation. **ModelScan**, run directly against the fixture
   (`modelscan -p .build/malicious_model.pkl`, after
