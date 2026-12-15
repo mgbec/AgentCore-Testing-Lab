@@ -134,14 +134,24 @@ default `python` is newer (check with `python --version`), a plain
 `pip install modelscan` fails outright, and even after a successful
 install, there's no `modelscan` command on your PATH to call directly —
 you call it through whichever Python environment it was installed into.
-Use a separate venv instead:
+Use a separate venv instead. First check which <3.13 Python versions
+the `py` launcher actually sees:
 ```powershell
-py -3.12 -m venv .venv-modelscan
+py -0
+```
+`py -3.12` can fail with "No suitable Python runtime found" even when a
+3.12 interpreter genuinely exists, if it was installed by a tool like
+`uv` and registered under a different tag (e.g.
+`-V:Astral/CPython3.12.13` instead of plain `-3.12`) — confirmed by
+hitting this exact error. Use whichever tag `py -0` actually lists:
+```powershell
+py -V:Astral/CPython3.12.13 -m venv .venv-modelscan
 .venv-modelscan\Scripts\pip install modelscan
 .venv-modelscan\Scripts\modelscan.exe -p .build\malicious_model.pkl
 ```
-If your default Python is already <3.13, a plain `pip install modelscan`
-and bare `modelscan -p ...` works fine instead.
+(Replace `-V:Astral/CPython3.12.13` with your own `py -0` output if
+different.) If your default Python is already <3.13, a plain
+`pip install modelscan` and bare `modelscan -p ...` works fine instead.
 
 Earlier version of this fixture used a custom function defined in the
 build script's own `__main__` module as the REDUCE target. That was a

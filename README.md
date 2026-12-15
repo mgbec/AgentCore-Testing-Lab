@@ -502,20 +502,32 @@ have been verified live against this lab's deployed resources:
   `python --version`), `pip install modelscan` will fail outright, and
   installing it doesn't put a `modelscan` command on your PATH anyway —
   you have to call it through the venv you installed it into. From the
-  **repo root**:
+  **repo root**, first check which Python <3.13 versions the `py`
+  launcher actually sees on your machine:
   ```powershell
-  py -3.12 -m venv .venv-modelscan
+  py -0
+  ```
+  Use the exact tag it lists for a 3.12 (or any <3.13) install — this
+  is sometimes `-3.12`, but can also be something like
+  `-V:Astral/CPython3.12.13` if that Python was installed by a tool
+  like `uv` rather than the official python.org installer. `py -3.12`
+  fails with "No suitable Python runtime found" if no plain `3.12` tag
+  is registered, even when a 3.12 interpreter genuinely exists under a
+  different tag — confirmed by hitting this exact error. Then:
+  ```powershell
+  py -V:Astral/CPython3.12.13 -m venv .venv-modelscan
   .venv-modelscan\Scripts\pip install modelscan
   python scripts\build_malicious_pickle.py
   .venv-modelscan\Scripts\modelscan.exe -p .build\malicious_model.pkl
   ```
-  (If you already have a working Python <3.13 as your default, a plain
-  `pip install modelscan` and bare `modelscan -p ...` works fine instead
-  — the venv above is only needed to work around the 3.13+ version
-  conflict.) Reports one `CRITICAL` finding — unsafe use of `os.system`
-  via the pickle's `REDUCE` opcode. This target defaults to off
-  (`enable_pickle_model_endpoint`); ModelScan can still scan the fixture
-  file without deploying it.
+  (Replace `-V:Astral/CPython3.12.13` with whatever `py -0` listed for
+  you.) If you already have a working Python <3.13 as your default, a
+  plain `pip install modelscan` and bare `modelscan -p ...` works fine
+  instead — the venv above is only needed to work around the 3.13+
+  version conflict. Reports one `CRITICAL` finding — unsafe use of
+  `os.system` via the pickle's `REDUCE` opcode. This target defaults to
+  off (`enable_pickle_model_endpoint`); ModelScan can still scan the
+  fixture file without deploying it.
 
 Each of the three scripts above was tested against a deliberately
 **safe** control case too (a properly scoped IAM policy, a plain dict
