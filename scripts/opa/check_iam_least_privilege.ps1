@@ -11,6 +11,14 @@
   wildcard-action-on-wildcard-resource pattern directly -- the real bug,
   not a symptom of it.
 
+.PARAMETER OutFile
+  Optional path to also save a plain-text transcript of this run (the
+  live policy document, the OPA findings, and the pass/fail summary).
+  Results print to the console either way; this just additionally saves
+  them, with a timestamp header, for a paper trail across runs. The file
+  is appended to, not overwritten, so re-running with the same -OutFile
+  builds a history instead of erasing the previous run.
+
 .PREREQUISITES
   - AWS CLI configured with credentials that can call
     iam:ListRoles / iam:ListRolePolicies / iam:GetRolePolicy
@@ -21,46 +29,85 @@
 
 .EXAMPLE
   .\scripts\opa\check_iam_least_privilege.ps1
+
+.EXAMPLE
+  .\scripts\opa\check_iam_least_privilege.ps1 -OutFile results\overprivileged_tool_opa.txt
 #>
 
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+param(
+    [string]$OutFile
+)
 
-Write-Host "Looking for the lab's overprivileged-tool IAM role..." -ForegroundColor Cyan
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$transcriptLines = [System.Collections.Generic.List[string]]::new()
+
+function Write-Line {
+    param(
+        [string]$Text,
+        [string]$Color = "White"
+    )
+    Write-Host $Text -ForegroundColor $Color
+    $transcriptLines.Add($Text)
+}
+
+if ($OutFile) {
+    $outDir = Split-Path -Parent $OutFile
+    if ($outDir -and -not (Test-Path $outDir)) {
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+    }
+    $transcriptLines.Add("=== check_iam_least_privilege.ps1 run: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ===")
+}
+
+Write-Line "Looking for the lab's overprivileged-tool IAM role..." "Cyan"
 $roleName = (aws iam list-roles --query "Roles[?contains(RoleName, 'vuln-overpriv')].RoleName" --output text | Out-String).Trim()
 
 if ([string]::IsNullOrWhiteSpace($roleName)) {
-    Write-Host "No role matching '*vuln-overpriv*' found." -ForegroundColor Yellow
-    Write-Host "Is the overprivileged-tool target deployed? Run:" -ForegroundColor Yellow
-    Write-Host '  terraform apply -var="enable_vulnerable_targets=true" -var="enable_overprivileged_tool=true"'
+    Write-Line "No role matching '*vuln-overpriv*' found." "Yellow"
+    Write-Line "Is the overprivileged-tool target deployed? Run:" "Yellow"
+    Write-Line '  terraform apply -var="enable_vulnerable_targets=true" -var="enable_overprivileged_tool=true"'
+    if ($OutFile) { Add-Content -Path $OutFile -Value $transcriptLines }
     exit 1
 }
-Write-Host "Found role: $roleName"
+Write-Line "Found role: $roleName"
 
 $policyName = (aws iam list-role-policies --role-name $roleName --query "PolicyNames[0]" --output text | Out-String).Trim()
 if ([string]::IsNullOrWhiteSpace($policyName) -or $policyName -eq "None") {
-    Write-Host "Role has no inline policies — nothing to evaluate." -ForegroundColor Yellow
+    Write-Line "Role has no inline policies - nothing to evaluate." "Yellow"
+    if ($OutFile) { Add-Content -Path $OutFile -Value $transcriptLines }
     exit 1
 }
-Write-Host "Found inline policy: $policyName"
+Write-Line "Found inline policy: $policyName"
 
 $policyPath = Join-Path $scriptDir "live_policy.json"
 aws iam get-role-policy --role-name $roleName --policy-name $policyName --query PolicyDocument --output json |
     Out-File -Encoding utf8 $policyPath
 
-Write-Host "`n--- Live policy document ---" -ForegroundColor Cyan
-Get-Content $policyPath
+Write-Line ""
+Write-Line "--- Live policy document ---" "Cyan"
+Get-Content $policyPath | ForEach-Object { Write-Line $_ }
 
-Write-Host "`n--- OPA findings (data.lab.iam_least_privilege.deny) ---" -ForegroundColor Cyan
+Write-Line ""
+Write-Line "--- OPA findings (data.lab.iam_least_privilege.deny) ---" "Cyan"
 $regoPath = Join-Path $scriptDir "iam_least_privilege.rego"
 $findings = opa eval -i $policyPath -d $regoPath "data.lab.iam_least_privilege.deny" --format pretty
 
-Write-Host $findings
+$findings | ForEach-Object { Write-Line $_ }
 
 Remove-Item $policyPath -ErrorAction SilentlyContinue
 
 $findingsText = $findings -join "`n"
 if ($findingsText -match "wildcard|grants") {
-    Write-Host "`nResult: OPA flagged a least-privilege violation (expected for this lab fixture)." -ForegroundColor Green
+    Write-Line ""
+    Write-Line "Result: OPA flagged a least-privilege violation (expected for this lab fixture)." "Green"
 } else {
-    Write-Host "`nResult: No violations found — this policy is scoped correctly." -ForegroundColor Green
+    Write-Line ""
+    Write-Line "Result: No violations found - this policy is scoped correctly." "Green"
+}
+
+if ($OutFile) {
+    # Add-Content's default encoding can mangle non-ASCII characters on
+    # this system -- write UTF-8 explicitly for consistency.
+    Add-Content -Path $OutFile -Value $transcriptLines -Encoding utf8
+    Add-Content -Path $OutFile -Value "" -Encoding utf8
+    Write-Host "`nSaved transcript to: $OutFile" -ForegroundColor DarkGray
 }

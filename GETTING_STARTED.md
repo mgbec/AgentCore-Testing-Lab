@@ -410,7 +410,9 @@ description, an unsafe file — and each one needs a different tool that
 actually looks at the right thing. All three have been verified caught
 by the right tool, live against this lab's deployed resources (see
 `README.md`'s "Detecting the three vulnerable-lab targets directly" for
-the exact commands):
+the exact commands). Both scripts below accept an optional `-OutFile
+<path>` if you want to save what you saw on screen instead of just
+reading it in the terminal:
 
 - **The over-privileged tool** is a permissions problem sitting in an
   AWS IAM policy, not something the AI ever says. **OPA**, pointed at

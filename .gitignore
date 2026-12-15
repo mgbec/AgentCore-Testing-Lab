@@ -27,6 +27,10 @@ scripts/promptfooconfig.local.yaml
 # Promptfoo eval output (contains live transcripts, regenerable via
 # `promptfoo eval`; not meant to be committed)
 promptfoo_results.*
+# Saved transcripts from check_iam_least_privilege.ps1 -OutFile and
+# check_poisoned_tool_description.ps1 -OutFile -- local run history,
+# regenerable any time the lab is deployed, not meant to be committed.
+results/
 .promptfoo/
 
 # OS/editor noise

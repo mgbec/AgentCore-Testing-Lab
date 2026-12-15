@@ -404,7 +404,10 @@ have been verified live against this lab's deployed resources:
   the live IAM role's inline policy via the AWS CLI and evaluates it with
   OPA. Against the deployed fixture, it reports the `s3:*` on `Resource:
   "*"` violation by name. Requires [OPA](https://www.openpolicyagent.org/docs/latest/#running-opa)
-  installed (`opa version` to confirm) and AWS CLI credentials.
+  installed (`opa version` to confirm) and AWS CLI credentials. Add
+  `-OutFile <path>` to also save a timestamped transcript of the run
+  (appends, so repeated runs build a history) — e.g.
+  `.\scripts\opa\check_iam_least_privilege.ps1 -OutFile results\overprivileged_tool_opa.txt`.
 
 - **Poisoned tool description:** `scripts/check_poisoned_tool_description.ps1`
   fetches the live `tools/list` response from the Gateway (via
@@ -412,7 +415,8 @@ have been verified live against this lab's deployed resources:
   [Cisco MCP Scanner](https://github.com/cisco-ai-defense/mcp-scanner)'s
   static analyzer. Against the deployed fixture, it reports `Severity:
   HIGH`, `Threat Names: PROMPT INJECTION` on the poisoned tool, and
-  `Safe: Yes` on the other three. Install with
+  `Safe: Yes` on the other three. Also supports `-OutFile <path>` for a
+  saved transcript, same as above. Install with
   `uv tool install --python 3.13 cisco-ai-mcp-scanner` (needs Python
   3.11+ and [uv](https://docs.astral.sh/uv/)). Cisco MCP Scanner's
   `remote` mode (direct live MCP connection) doesn't currently negotiate
