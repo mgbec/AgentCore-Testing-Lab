@@ -497,15 +497,25 @@ have been verified live against this lab's deployed resources:
   `tools/list` itself and feeding the JSON to mcp-scanner's `static`
   mode instead.
 
-- **Unsafe pickle model endpoint:** `python scripts/build_malicious_pickle.py`
-  builds the fixture, then `modelscan -p .build/malicious_model.pkl`
-  reports one `CRITICAL` finding — unsafe use of `os.system` via the
-  pickle's `REDUCE` opcode. [ModelScan](https://github.com/protectai/modelscan)
-  requires Python <3.13; if your default `python` is newer, install it in
-  a separate venv, e.g. `py -3.12 -m venv .venv-modelscan` then
-  `.venv-modelscan\Scripts\pip install modelscan`. This target defaults
-  to off (`enable_pickle_model_endpoint`); ModelScan can still scan the
-  fixture file without deploying it.
+- **Unsafe pickle model endpoint:** [ModelScan](https://github.com/protectai/modelscan)
+  requires Python <3.13. If your default `python` is 3.13+ (check with
+  `python --version`), `pip install modelscan` will fail outright, and
+  installing it doesn't put a `modelscan` command on your PATH anyway —
+  you have to call it through the venv you installed it into. From the
+  **repo root**:
+  ```powershell
+  py -3.12 -m venv .venv-modelscan
+  .venv-modelscan\Scripts\pip install modelscan
+  python scripts\build_malicious_pickle.py
+  .venv-modelscan\Scripts\modelscan.exe -p .build\malicious_model.pkl
+  ```
+  (If you already have a working Python <3.13 as your default, a plain
+  `pip install modelscan` and bare `modelscan -p ...` works fine instead
+  — the venv above is only needed to work around the 3.13+ version
+  conflict.) Reports one `CRITICAL` finding — unsafe use of `os.system`
+  via the pickle's `REDUCE` opcode. This target defaults to off
+  (`enable_pickle_model_endpoint`); ModelScan can still scan the fixture
+  file without deploying it.
 
 Each of the three scripts above was tested against a deliberately
 **safe** control case too (a properly scoped IAM policy, a plain dict

@@ -442,11 +442,15 @@ reading it in the terminal:
   separate kinds of 'logging in'" above — it's the only way to reach the
   Gateway's tool metadata directly.
 - **The unsafe pickle file** is a property of a file, not a running
-  conversation. **ModelScan**, run directly against the fixture
-  (`modelscan -p .build/malicious_model.pkl`, after
-  `python scripts/build_malicious_pickle.py`), reports one `CRITICAL`
+  conversation. **ModelScan**, run directly against the fixture after
+  `python scripts/build_malicious_pickle.py`, reports one `CRITICAL`
   finding — unsafe use of `os.system`. It doesn't even need the Lambda
-  running first; it only needs the file.
+  running first; it only needs the file. **Important:** ModelScan needs
+  Python <3.13, and a plain `modelscan` command usually isn't on your
+  PATH even once installed — see `README.md`'s "Detecting the three
+  vulnerable-lab targets directly" section for the exact setup and
+  command, which uses a separate `.venv-modelscan` virtualenv to avoid a
+  Python-version conflict with newer default installs.
 
 If you only run Garak or Promptfoo against this lab, you'll correctly
 learn how the AI model handles jailbreak and injection attempts (see

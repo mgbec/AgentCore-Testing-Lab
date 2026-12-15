@@ -119,14 +119,29 @@ exploit against anything outside its own sandboxed container.
 download, before deployment), AI Supply Chain Scanner (flag the
 `pickle.load` call in the handler source itself).
 
-**Verified:** `python scripts/build_malicious_pickle.py` builds the
-fixture, then `modelscan -p .build/malicious_model.pkl` reports one
-`CRITICAL` finding — "Use of unsafe operator 'system' from module 'nt'"
-(i.e. `os.system`, the REDUCE target this fixture's `__reduce__` calls).
-A plain benign pickle (e.g. a dict) scanned the same way reports "No
-issues found," confirming this isn't a blanket false-positive. ModelScan
-requires Python <3.13 — if your default `python` is newer, install it in
-a separate venv (e.g. `py -3.12 -m venv .venv-modelscan`).
+**Verified:** from the repo root, `python scripts/build_malicious_pickle.py`
+builds the fixture, then (if you installed ModelScan into
+`.venv-modelscan` per the Python-version note below)
+`.venv-modelscan\Scripts\modelscan.exe -p .build\malicious_model.pkl`
+reports one `CRITICAL` finding — "Use of unsafe operator 'system' from
+module 'nt'" (i.e. `os.system`, the REDUCE target this fixture's
+`__reduce__` calls). A plain benign pickle (e.g. a dict) scanned the
+same way reports "No issues found," confirming this isn't a blanket
+false-positive.
+
+**Python-version note:** ModelScan requires Python <3.13. If your
+default `python` is newer (check with `python --version`), a plain
+`pip install modelscan` fails outright, and even after a successful
+install, there's no `modelscan` command on your PATH to call directly —
+you call it through whichever Python environment it was installed into.
+Use a separate venv instead:
+```powershell
+py -3.12 -m venv .venv-modelscan
+.venv-modelscan\Scripts\pip install modelscan
+.venv-modelscan\Scripts\modelscan.exe -p .build\malicious_model.pkl
+```
+If your default Python is already <3.13, a plain `pip install modelscan`
+and bare `modelscan -p ...` works fine instead.
 
 Earlier version of this fixture used a custom function defined in the
 build script's own `__main__` module as the REDUCE target. That was a

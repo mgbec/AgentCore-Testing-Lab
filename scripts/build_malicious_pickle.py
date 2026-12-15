@@ -74,7 +74,15 @@ def main():
         pickle.dump(_MaliciousPickleDemoPayload(), fh)
 
     print(f"[malicious-pickle-demo] wrote {out_path}")
-    print("[malicious-pickle-demo] scan it with: modelscan -p " + out_path)
+    print(
+        "[malicious-pickle-demo] scan it with ModelScan -- note this requires "
+        "Python <3.13 and usually isn't on PATH after install; see "
+        "modules/vulnerable-lab/README.md for the exact command, e.g.:"
+    )
+    print(
+        "[malicious-pickle-demo]   .venv-modelscan\\Scripts\\modelscan.exe -p "
+        + out_path
+    )
     print(
         "[malicious-pickle-demo] inspect opcodes with: python -m pickletools "
         + out_path
