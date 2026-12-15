@@ -345,6 +345,16 @@ provider with a custom header — Garak's `rest` generator, Promptfoo's
 `http` provider, most others — can then point at `http://localhost:8080`
 like it's any other API, with **no custom code per scanner**.
 
+**How to run this, specifically:** type the command below into a
+terminal (PowerShell, Command Prompt, or similar) and press Enter —
+**don't double-click `sigv4_proxy.py` in File Explorer.** Double-clicking
+a `.py` file on Windows runs it with no arguments and closes the window
+immediately (the script requires `--target-host`, so it exits right
+away with nothing useful to show you), and on some systems can trigger
+an unrelated default action like opening a browser instead. A terminal
+is also the only way to see this script's output and to leave it
+running while you use a scanner against it from a second window.
+
 ```powershell
 pip install boto3
 
@@ -352,6 +362,27 @@ pip install boto3
 # without the https:// or /mcp suffix):
 python scripts/sigv4_proxy.py --target-host <gateway-id>.gateway.bedrock-agentcore.<region>.amazonaws.com --service bedrock-agentcore --region <region> --local-port 8080
 ```
+
+**What "it's running" looks like:** the command above does not return
+you to the prompt — it stays open and prints exactly this, then waits:
+```
+[sigv4-proxy] listening on http://127.0.0.1:8080
+[sigv4-proxy] forwarding (SigV4-signed, service=bedrock-agentcore, region=us-east-1) to https://<your-gateway-host>
+[sigv4-proxy] LOCAL USE ONLY — do not expose this beyond localhost.
+```
+That's correct and expected — it's a server, not a one-shot command.
+Leave this window open and switch to a **second** terminal window to run
+`curl`, a scanner, or `scripts/check_poisoned_tool_description.ps1`
+against it. Closing this window (or pressing Ctrl+C in it) stops the
+proxy, and anything depending on it (like that script) will then fail
+with a connection error until you start it again.
+
+**When you need this, and when you don't:** only when you're testing the
+Gateway's MCP tool layer directly — `scripts/check_poisoned_tool_description.ps1`,
+or a manual `tools/list`/`tools/call` request. You do **not** need this
+running to deploy the lab, to tear it down, or to run Garak/Promptfoo
+against the Agent Runtime via the scanner-proxy endpoint above — those
+don't touch the Gateway at all.
 
 Then point your scanner at `http://localhost:8080/mcp` with the
 `MCP-Protocol-Version: 2025-06-18` header and any fake bearer token.

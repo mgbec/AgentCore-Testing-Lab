@@ -146,6 +146,17 @@ scanner-proxy in #2 only fronts the Runtime, not the Gateway. See
 `README.md`'s "Authentication for third-party scanners" section for how
 to start it.
 
+**Important: run it from a terminal, typing the command and pressing
+Enter — don't double-click `sigv4_proxy.py` in File Explorer.**
+Double-clicking runs it with no arguments, so it closes immediately
+without doing anything useful (and on some systems can even trigger an
+unrelated default action, like opening a browser, instead of running
+the script at all). Once started correctly from a terminal, it keeps
+running and printing nothing further until something talks to it — that
+window has to stay open while you use it from a *second* terminal
+window. See `README.md`'s "A local SigV4-signing proxy" section for the
+exact command and what correct output looks like.
+
 **Why #1 and #2 are separate, and why it matters:** AWS's AI agent
 service normally requires every single request to carry a cryptographic
 signature tied to a real AWS login (called SigV4) — fine for you and
