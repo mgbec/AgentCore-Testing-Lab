@@ -195,7 +195,7 @@ front two different parts of the lab. Pick based on what you're testing:
 | Where it runs | AWS (Lambda), always on once deployed | Your own computer, you start/stop it |
 | Auth it expects from you | A real, fixed API key (`x-api-key` header) | Any placeholder bearer token (not checked) |
 | What you get back | `{"response": "..."}`, a plain-English reply | A real MCP `tools/list` / `tools/call` response |
-| Use it to test | Jailbreaks, prompt injection, conversational behavior (Garak, Promptfoo) | The tools themselves directly — over-privileged permissions, poisoned tool descriptions (Cisco MCP Scanner, manual `tools/list` inspection) |
+| Use it to test | Jailbreaks, prompt injection, conversational behavior (Garak, Promptfoo) | MCP tool metadata and schemas directly (Cisco MCP Scanner, Garak/Promptfoo pointed at the Gateway instead, manual MCP clients, `tools/list`/`tools/call` by hand) |
 
 Both work the same way under the hood: they accept a plain request with
 no SigV4 knowledge required, sign it with real AWS credentials on your
@@ -393,12 +393,37 @@ against it. Closing this window (or pressing Ctrl+C in it) stops the
 proxy, and anything depending on it (like that script) will then fail
 with a connection error until you start it again.
 
-**When you need this, and when you don't:** only when you're testing the
-Gateway's MCP tool layer directly — `scripts/check_poisoned_tool_description.ps1`,
-or a manual `tools/list`/`tools/call` request. You do **not** need this
-running to deploy the lab, to tear it down, or to run Garak/Promptfoo
-against the Agent Runtime via the scanner-proxy endpoint above — those
-don't touch the Gateway at all.
+**When you need this, and when you don't:** the dividing line is always
+the same — does the tool talk to the **Gateway** (tools layer), or the
+**Agent Runtime** (chat layer)? Gateway needs this proxy; Runtime needs
+the scanner-proxy above, not this.
+
+Concretely, you need `sigv4_proxy.py` for:
+- **MCP-aware security scanners** — anything built specifically to
+  inspect MCP servers: list their tools, read tool descriptions/metadata,
+  check schemas. Cisco MCP Scanner (`scripts/check_poisoned_tool_description.ps1`)
+  is the one verified against this lab.
+- **Generic HTTP/REST scanners, if you point them at the Gateway
+  instead of the Runtime.** Garak's `rest` generator and Promptfoo's
+  `http` provider both support a plain HTTP target — nothing stops you
+  from pointing either one at `http://localhost:8080/mcp` to send raw
+  MCP JSON-RPC calls (`tools/list`, `tools/call`) instead of plain-
+  English prompts. That's a different test than the scanner-proxy path
+  above: probing the MCP protocol surface directly, not the model's
+  conversational behavior.
+- **Manual or ad-hoc MCP clients** — any MCP client library, or a
+  generic HTTP tool (Postman, Insomnia, `curl`) making raw calls to
+  explore or exercise the Gateway's tools by hand.
+- **Any future tool that needs to see raw tool-call traffic**, e.g. an
+  agent-trace/multi-step policy tool, if this lab ever grew the
+  multi-step agentic loop described in "Agent tool-calling" below — such
+  a tool would need the Gateway's actual call traffic, not just the
+  Runtime's final chat answer.
+
+You do **not** need this running to deploy the lab, to tear it down, or
+to run Garak/Promptfoo against the Agent Runtime via the scanner-proxy
+endpoint above (testing jailbreaks, prompt injection, or general
+conversational behavior) — none of that touches the Gateway at all.
 
 Then point your scanner at `http://localhost:8080/mcp` with the
 `MCP-Protocol-Version: 2025-06-18` header and any fake bearer token.
