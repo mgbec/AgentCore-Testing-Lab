@@ -186,6 +186,23 @@ Both the Gateway (`AWS_IAM` authorizer) and the Agent Runtime
 SigV4. Almost no scanner speaks SigV4 natively — most expect a plain
 HTTPS endpoint with a static API key or bearer token.
 
+This lab has two different proxies that solve that problem, because they
+front two different parts of the lab. Pick based on what you're testing:
+
+| | **scanner-proxy** | **`sigv4_proxy.py`** |
+|---|---|---|
+| What it fronts | The **Agent Runtime** (the chat agent) | The **Gateway** (individual MCP tools) |
+| Where it runs | AWS (Lambda), always on once deployed | Your own computer, you start/stop it |
+| Auth it expects from you | A real, fixed API key (`x-api-key` header) | Any placeholder bearer token (not checked) |
+| What you get back | `{"response": "..."}`, a plain-English reply | A real MCP `tools/list` / `tools/call` response |
+| Use it to test | Jailbreaks, prompt injection, conversational behavior (Garak, Promptfoo) | The tools themselves directly — over-privileged permissions, poisoned tool descriptions (Cisco MCP Scanner, manual `tools/list` inspection) |
+
+Both work the same way under the hood: they accept a plain request with
+no SigV4 knowledge required, sign it with real AWS credentials on your
+behalf, forward it to the real AWS endpoint, and hand back the answer
+unmodified. The scanner on the other end never has to know AWS or SigV4
+exist either way — the two proxies just point at different targets.
+
 ### Recommended default: the scanner-proxy endpoint (plain URL + API key)
 
 `module.scanner_proxy` deploys a small, always-on Lambda behind API
@@ -344,11 +361,30 @@ Verified working example (confirmed against a live deployed gateway):
 curl -X POST http://localhost:8080/mcp -H "Content-Type: application/json" -H "MCP-Protocol-Version: 2025-06-18" -H "Authorization: Bearer fake-token-ignored" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-This returns a real `tools/list` MCP response listing the lab's tools —
-the proxy did its job, and the scanner on the other end never had to know
-AWS or SigV4 exist. Useful specifically for testing the **Gateway's MCP
-tool-calling layer** (not just the Runtime's text interface), since the
-scanner-proxy endpoint above only fronts the Runtime.
+What each piece of this is doing:
+- `-X POST http://localhost:8080/mcp` — send the request to the local
+  proxy, not to AWS directly.
+- `-H "Content-Type: application/json"` — tells the proxy the request
+  body is JSON.
+- `-H "MCP-Protocol-Version: 2025-06-18"` — MCP (the protocol the
+  Gateway speaks) has versioned rules, like software versions; this
+  picks which version the Gateway should use for this request.
+- `-H "Authorization: Bearer fake-token-ignored"` — a placeholder. The
+  header has to be present or the request looks malformed, but the
+  proxy doesn't check its value — it swaps in your real AWS credentials
+  before forwarding the request.
+- `-d '{"jsonrpc":"2.0", ...}'` — the actual question: `tools/list` asks
+  the Gateway "what tools do you have?", the MCP equivalent of an API's
+  "list endpoints" call.
+
+The proxy takes this plain request, signs it with SigV4 using your real
+AWS CLI credentials, sends it to the real Gateway, and returns the
+Gateway's answer unmodified. This returns a real `tools/list` MCP
+response listing the lab's tools — the proxy did its job, and the
+scanner on the other end never had to know AWS or SigV4 exist. Useful
+specifically for testing the **Gateway's MCP tool-calling layer** (not
+just the Runtime's text interface), since the scanner-proxy endpoint
+above only fronts the Runtime.
 
 **Local use only** — this proxy holds your AWS credentials in memory and
 signs/forwards anything sent to it; don't expose it beyond `127.0.0.1`.
