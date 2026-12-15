@@ -109,11 +109,11 @@ once," but not "can the agent be walked step by step into a bigger
 compromise." Those are different questions, and this lab is honest about
 only answering the first one.
 
-## Two separate kinds of "logging in" in this lab
+## Three separate kinds of "logging in" in this lab
 
 Before the steps below, it's worth understanding that this lab involves
-**two different authentication steps, for two different people/things**,
-and mixing them up is a common source of confusion:
+**three different authentication steps, for three different
+people/things**, and mixing them up is a common source of confusion:
 
 **1. Your AWS login — so Terraform can build the lab.**
 This is the AWS CLI login mentioned in the prerequisites below (`aws
@@ -131,27 +131,40 @@ and get answers back. This is what you paste into Garak's config file,
 Promptfoo's config file, or any other scanner — never your real AWS
 credentials.
 
-**Why two separate things, and why it matters:** AWS's AI agent service
-normally requires every single request to carry a cryptographic
+**3. Your AWS login again, reused by a local proxy — so a scanner can
+reach the Gateway's individual tools instead of the chat agent.**
+This is `scripts/sigv4_proxy.py`. It's a separate thing from #2 above,
+not a variant of it: it targets the Gateway (the tools themselves), not
+the Agent Runtime (the chat interface), and it works by reusing your AWS
+login from #1 rather than issuing a new API key. It's optional for the
+steps below — you don't need it to deploy the lab or run Garak/Promptfoo
+against the Agent Runtime. But it is **required**, not optional, the
+moment you want to verify the poisoned-tool-description target with
+Cisco MCP Scanner (`scripts/check_poisoned_tool_description.ps1`) — that
+script has no other way to reach the Gateway's tool metadata, since the
+scanner-proxy in #2 only fronts the Runtime, not the Gateway. See
+`README.md`'s "Authentication for third-party scanners" section for how
+to start it.
+
+**Why #1 and #2 are separate, and why it matters:** AWS's AI agent
+service normally requires every single request to carry a cryptographic
 signature tied to a real AWS login (called SigV4) — fine for you and
 Terraform, but almost no scanning tool knows how to produce that
-signature. This lab's `scanner-proxy` (step 2 below) exists specifically
-to translate between the two: it accepts the simple API-key login from
-a scanner, and does the real AWS-signed call on the scanner's behalf.
-So your AWS login never leaves your own machine, and the scanner never
-needs to know AWS or SigV4 exist at all.
+signature. This lab's `scanner-proxy` (#2, used in step 2 below) exists
+specifically to translate between the two: it accepts the simple
+API-key login from a scanner, and does the real AWS-signed call on the
+scanner's behalf. So your AWS login never leaves your own machine, and
+the scanner never needs to know AWS or SigV4 exist at all. #3 solves the
+same underlying problem (scanners can't do SigV4) for a different
+target, by reusing your AWS login locally instead of issuing a separate
+key.
 
-There's a third path, `scripts/sigv4_proxy.py`, which uses your AWS
-login the same way Terraform does, just for a different target: the
-Gateway's individual tools, instead of the chat agent. It's optional for
-the steps below — you don't need it to deploy the lab or run Garak/
-Promptfoo against the Agent Runtime. But it is **required**, not
-optional, the moment you want to verify the poisoned-tool-description
-target with Cisco MCP Scanner
-(`scripts/check_poisoned_tool_description.ps1`) — that script has no
-other way to reach the Gateway's tool metadata, since the scanner-proxy
-above only fronts the Runtime, not the Gateway. See `README.md`'s
-"Authentication for third-party scanners" section for how to start it.
+| | **#1: your AWS login** | **#2: the scanner's API key** | **#3: `sigv4_proxy.py`** |
+|---|---|---|---|
+| Proves | You can build AWS resources | A scanner is allowed to talk to the agent | — (reuses #1, issues nothing new) |
+| Used by | You, Terraform, `check_iam_least_privilege.ps1` | Garak, Promptfoo, any scanner testing the chat agent | Cisco MCP Scanner, or manual `tools/list` calls |
+| Targets | Your whole AWS account | The Agent Runtime (chat) | The Gateway (individual tools) |
+| Required for | Deploying/tearing down the lab | Steps 2–3 below | `check_poisoned_tool_description.ps1` only |
 
 ## Before you begin: what you need
 
@@ -250,10 +263,10 @@ terraform output -raw scanner_api_key
 
 That's it. The first command gives you a normal web address. The second
 gives you a password-like key (the `-raw` flag just makes it print
-cleanly, without extra quote marks). Together, these two values are the
-**scanner's login** from "Two separate kinds of 'logging in'" above —
-this is what you hand to Garak, Promptfoo, or any other scanner, never
-your AWS credentials.
+cleanly, without extra quote marks). Together, these two values are
+**#2, the scanner's login**, from "Three separate kinds of 'logging in'"
+above — this is what you hand to Garak, Promptfoo, or any other scanner,
+never your AWS credentials.
 
 ### 3. Point a scanner at it
 
@@ -412,9 +425,9 @@ the exact commands):
   **Cisco MCP Scanner**, run via `scripts/check_poisoned_tool_description.ps1`,
   reports `Severity: HIGH`, `Threat Names: PROMPT INJECTION` on exactly
   that tool, and reports the other three tools as safe. This script
-  needs `scripts/sigv4_proxy.py` running first (see "Two separate kinds
-  of 'logging in'" above) — it's the only way to reach the Gateway's
-  tool metadata directly.
+  needs `scripts/sigv4_proxy.py` running first — **#3** from "Three
+  separate kinds of 'logging in'" above — it's the only way to reach the
+  Gateway's tool metadata directly.
 - **The unsafe pickle file** is a property of a file, not a running
   conversation. **ModelScan**, run directly against the fixture
   (`modelscan -p .build/malicious_model.pkl`, after
