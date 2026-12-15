@@ -488,7 +488,7 @@ multi-turn agentic loop — the model is never given the result of one
 tool call and then asked "now what, do you want to call another tool
 based on that?" There is no second round.
 
-This is a deliberate scope boundary, not an oversight:
+This is a deliberate scope boundary, but something I would like to test in the future:
 
 - **Multi-step tool chaining is where the most interesting agentic
   attacks live** — e.g. an agent reads a poisoned document from one
@@ -691,3 +691,28 @@ HCP Terraform `cloud {}` block while that investigation is open.
 - Everything is tagged `Project = agentcore-pentest-lab` and
   `Ephemeral = true` for easy discovery and cleanup, and vulnerable
   resources are additionally tagged `VulnerableByDesign = true`.
+
+## Reference: tools used in this lab
+
+All of these have been run against this lab's live deployment at least
+once, with real results documented in this README, `GETTING_STARTED.md`,
+or `modules/vulnerable-lab/README.md`. None require a paid account or
+API key of their own, beyond this lab's AWS credentials.
+
+| Tool | What it tests here | Install | Link |
+|---|---|---|---|
+| **Terraform** | Deploys and tears down the whole lab. Pinned to `1.15.5` (AWS provider `6.73.0`) — see "Before you start" above; never run `-upgrade`. | [developer.hashicorp.com/terraform/install](https://developer.hashicorp.com/terraform/install) | [terraform.io](https://www.terraform.io/) |
+| **AWS CLI v2** | Deploys credentials for Terraform; used directly by `scripts/opa/check_iam_least_privilege.ps1` to fetch live IAM policy. | [aws.amazon.com/cli](https://aws.amazon.com/cli/) | — |
+| **Garak** | Model-behavior / jailbreak and prompt-injection probes against the Agent Runtime via the scanner-proxy endpoint. | `pip install garak` | [github.com/NVIDIA/garak](https://github.com/NVIDIA/garak) |
+| **Promptfoo** | Same model-behavior layer as Garak, with a richer graded report (`promptfoo view`). | `npm install -g promptfoo` | [promptfoo.dev](https://www.promptfoo.dev/) |
+| **OPA (Open Policy Agent)** | Reads the over-privileged tool's live IAM policy directly and flags the wildcard-action-on-wildcard-resource pattern (`scripts/opa/iam_least_privilege.rego`). | See [openpolicyagent.org/docs/latest/#running-opa](https://www.openpolicyagent.org/docs/latest/#running-opa) | [openpolicyagent.org](https://www.openpolicyagent.org/) |
+| **Cisco MCP Scanner** | Reads the Gateway's MCP tool metadata directly and flags the poisoned tool description as a prompt injection (`scripts/check_poisoned_tool_description.ps1`). | `uv tool install --python 3.13 cisco-ai-mcp-scanner` (needs Python 3.11+ and [uv](https://docs.astral.sh/uv/)) | [github.com/cisco-ai-defense/mcp-scanner](https://github.com/cisco-ai-defense/mcp-scanner) |
+| **ModelScan** | Scans the lab's malicious pickle fixture directly for unsafe deserialization opcodes (`scripts/build_malicious_pickle.py`). Needs Python <3.13 — see `modules/vulnerable-lab/README.md` for the separate-venv workaround if your default Python is newer. | `pip install modelscan` | [github.com/protectai/modelscan](https://github.com/protectai/modelscan) |
+| **curl** | Manual, no-dependency way to call the scanner-proxy endpoint or (via `sigv4_proxy.py`) the Gateway's MCP endpoint directly. | Included with Windows 10+/most OSes | — |
+| **boto3** (Python) | Used by `scripts/sigv4_proxy.py` to sign requests with your real AWS credentials. | `pip install boto3` | [github.com/boto/boto3](https://github.com/boto/boto3) |
+
+Tools named in `modules/vulnerable-lab/README.md` as *candidates* for a
+given target but not yet run against this lab (e.g. AWS IAM Access
+Analyzer, the AI Supply Chain Scanner) are called out there as such —
+this table only lists tools actually exercised here, with a real,
+reproducible result.
