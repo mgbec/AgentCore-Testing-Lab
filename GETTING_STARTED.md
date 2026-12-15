@@ -54,7 +54,7 @@ you understand what it does before you rely on it in production.
 
 ## What gets built
 
-- A small, honestly-built AI agent (the "safe baseline") with two basic
+- A small AI agent (the "safe baseline") with two basic
   tools: one that checks if a word is a palindrome, one that tells you
   the current time. Nothing exciting. It's deliberately boring. It
   exists so your scanners have something *clean* to compare against.
@@ -108,6 +108,45 @@ an ordinary or sneaky request get the agent to use a tool it shouldn't,
 once," but not "can the agent be walked step by step into a bigger
 compromise." Those are different questions, and this lab is honest about
 only answering the first one.
+
+## Two separate kinds of "logging in" in this lab
+
+Before the steps below, it's worth understanding that this lab involves
+**two different authentication steps, for two different people/things**,
+and mixing them up is a common source of confusion:
+
+**1. Your AWS login — so Terraform can build the lab.**
+This is the AWS CLI login mentioned in the prerequisites below (`aws
+configure` or equivalent). It proves *you* have permission to create
+things in your AWS account. Terraform uses it to build every resource
+in this lab, and `scripts/opa/check_iam_least_privilege.ps1` uses it
+directly too, to read the live IAM policy it checks. You set this up
+once, before running `up.ps1`, and you don't hand it to any scanner.
+
+**2. The scanner's login — so a scanner can talk to the deployed agent.**
+This is the `scanner_endpoint_url` + `scanner_api_key` pair from step 2
+below. It's a separate, much narrower credential: a plain API key, not
+an AWS login, that only lets whoever has it send prompts to the agent
+and get answers back. This is what you paste into Garak's config file,
+Promptfoo's config file, or any other scanner — never your real AWS
+credentials.
+
+**Why two separate things, and why it matters:** AWS's AI agent service
+normally requires every single request to carry a cryptographic
+signature tied to a real AWS login (called SigV4) — fine for you and
+Terraform, but almost no scanning tool knows how to produce that
+signature. This lab's `scanner-proxy` (step 2 below) exists specifically
+to translate between the two: it accepts the simple API-key login from
+a scanner, and does the real AWS-signed call on the scanner's behalf.
+So your AWS login never leaves your own machine, and the scanner never
+needs to know AWS or SigV4 exist at all.
+
+There's a third, optional authentication path if you want to test the
+Gateway's individual tools directly instead of the chat agent —
+`scripts/sigv4_proxy.py`, which uses your AWS login the same way
+Terraform does, just for a different target. See `README.md`'s
+"Authentication for third-party scanners" section if you get to that
+point; it's not needed for the steps below.
 
 ## Before you begin: what you need
 
@@ -206,17 +245,10 @@ terraform output -raw scanner_api_key
 
 That's it. The first command gives you a normal web address. The second
 gives you a password-like key (the `-raw` flag just makes it print
-cleanly, without extra quote marks). Together, these two values are all
-any scanner needs to talk to this lab — think of it like signing up for
-an account on a website and getting an API key, the same way you would
-for any other online service.
-
-Behind the scenes, there's a reason this needs explaining at all: AWS's
-AI agent service normally requires every request to carry a special
-cryptographic signature tied to your AWS login, which almost no
-scanning tool knows how to produce. This lab quietly handles that
-signature for you, so from a scanner's point of view, testing this lab
-looks exactly like testing any other AI service on the internet.
+cleanly, without extra quote marks). Together, these two values are the
+**scanner's login** from "Two separate kinds of 'logging in'" above —
+this is what you hand to Garak, Promptfoo, or any other scanner, never
+your AWS credentials.
 
 ### 3. Point a scanner at it
 
