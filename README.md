@@ -357,11 +357,27 @@ running while you use a scanner against it from a second window.
 
 ```powershell
 pip install boto3
-
-# Front the MCP Gateway (use the host from `terraform output gateway_url`,
-# without the https:// or /mcp suffix):
-python scripts/sigv4_proxy.py --target-host <gateway-id>.gateway.bedrock-agentcore.<region>.amazonaws.com --service bedrock-agentcore --region <region> --local-port 8080
 ```
+
+Run this from the **repo root** (not from inside `scripts/`) — it reads
+`gateway_url` straight from Terraform and builds the command for you, so
+there's no placeholder to fill in or mistype:
+
+```powershell
+$gatewayUrl = terraform output -raw gateway_url
+$targetHost = ($gatewayUrl -replace '^https://', '' -replace '/mcp$', '')
+python scripts/sigv4_proxy.py --target-host $targetHost --service bedrock-agentcore --region (aws configure get region) --local-port 8080
+```
+
+If you're already inside the `scripts/` directory, drop the `scripts/`
+prefix: `python sigv4_proxy.py --target-host $targetHost ...`.
+
+**Don't paste `<gateway-id>.gateway.bedrock-agentcore.<region>.amazonaws.com`
+literally if you see it anywhere, including older copies of this file.**
+PowerShell reserves `<` and `>` for future use and will refuse to run
+the command (`The '<' operator is reserved for future use`) — the
+command above avoids that entirely by computing the real host for you
+instead of using a placeholder.
 
 **What "it's running" looks like:** the command above does not return
 you to the prompt — it stays open and prints exactly this, then waits:

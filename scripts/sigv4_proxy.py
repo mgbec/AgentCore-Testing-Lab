@@ -35,9 +35,21 @@ SETUP:
     pip install boto3
 
 USAGE — fronting the MCP Gateway:
-    python sigv4_proxy.py --target-host <gateway-host-from-gateway_url> --service bedrock-agentcore --local-port 8080
-    # gateway_url looks like: https://<id>.gateway.bedrock-agentcore.<region>.amazonaws.com/mcp
-    # --target-host is just the host part: <id>.gateway.bedrock-agentcore.<region>.amazonaws.com
+    Run from the repo root, in a terminal (not by double-clicking this
+    file -- see README.md "A local SigV4-signing proxy" for why that
+    matters). This derives --target-host from `terraform output
+    gateway_url` automatically, so there's no placeholder to fill in:
+
+        $gatewayUrl = terraform output -raw gateway_url
+        $targetHost = ($gatewayUrl -replace '^https://', '' -replace '/mcp$', '')
+        python scripts/sigv4_proxy.py --target-host $targetHost --service bedrock-agentcore --region (aws configure get region) --local-port 8080
+
+    Do NOT type a literal placeholder like
+    "<gateway-id>.gateway.bedrock-agentcore.<region>.amazonaws.com" into
+    PowerShell -- it reserves "<" and ">" for future use and will refuse
+    to run the command. Use the $targetHost variable above instead, or
+    manually copy the host portion of `terraform output gateway_url`
+    (everything between "https://" and "/mcp").
 
 Then point your scanner at:
     http://localhost:8080/mcp
