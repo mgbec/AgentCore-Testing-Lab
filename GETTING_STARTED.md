@@ -372,6 +372,19 @@ terraform apply -var="enable_vulnerable_targets=true" -var="enable_overprivilege
 You can mix and match which specific vulnerable tool to turn on; see
 `variables.tf` for the full list of toggles. Each one is independent.
 
+**Important: Terraform doesn't remember these flags between commands.**
+Every time you run `terraform apply` or `terraform plan`, it only knows
+about the flags you type *that specific time* — anything you leave out
+goes back to its default (off), and Terraform will delete whatever that
+flag had turned on. If you've turned on the over-privileged tool and
+then later run `terraform apply` for something else without repeating
+`-var="enable_vulnerable_targets=true" -var="enable_overprivileged_tool=true"`,
+it gets deleted, even though that wasn't what you were trying to do.
+This isn't a hypothetical — it happened once while building this lab.
+**Always type out every toggle you want to keep, every single time**,
+or put them in `terraform.tfvars` instead so you don't have to remember
+them at all (see `terraform.tfvars.example`).
+
 **To let the agent actually reach a vulnerable tool** (not just have it
 exist, see "A separate switch" above), also add `enable_tool_calling=true`:
 

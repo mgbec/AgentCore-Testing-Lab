@@ -668,17 +668,53 @@ two separate pieces:
 ### `enable_gateway_observability`: see the Gateway's tool-call traffic
 
 Set `enable_gateway_observability = true` (opt-in, default off) to wire
-up CloudWatch log delivery for the Gateway's `APPLICATION_LOGS`:
+up CloudWatch log delivery for the Gateway's `APPLICATION_LOGS`.
+
+**Important — `-var` flags are not remembered between commands.**
+Terraform has no memory of what you passed last time; it only knows the
+variable's *default* (`false`) plus whatever `-var` flags you pass on
+*this specific command*. If you have vulnerable targets or
+`enable_tool_calling` deployed and you run `terraform apply` with only
+the observability flag, Terraform will treat every omitted flag as
+"turn this off" and **destroy** them — this isn't hypothetical, it's a
+real mistake made once while building this lab, caught only by checking
+`terraform state list` and a direct `aws lambda get-function` call
+afterward, not by trusting the apply's own summary line.
+
+Always pass every toggle you want kept, every time. If you have the
+vulnerable targets and tool-calling on, turning on observability too
+looks like this:
+
+```powershell
+terraform apply -var="enable_vulnerable_targets=true" -var="enable_overprivileged_tool=true" -var="enable_poisoned_tool_description=true" -var="enable_tool_calling=true" -var="enable_gateway_observability=true"
+```
+
+If you're only running the clean baseline lab (no vulnerable targets),
+the plain form is fine:
 
 ```powershell
 terraform apply -var="enable_gateway_observability=true"
 ```
 
-This creates a CloudWatch log group and the AWS log-delivery pipeline
-(`aws_cloudwatch_log_delivery_source` / `_destination` / `_delivery` —
-the same generic mechanism AWS uses for S3 access logs, Route53 query
-logs, etc., pointed at this Gateway's ARN) and reports the log group
-name as a Terraform output:
+**After any apply that should preserve existing resources, verify it
+actually did** — don't rely on the printed "X added, Y changed, Z
+destroyed" summary alone, since long Terraform output can scroll past
+or get truncated in some terminals. Check directly:
+
+```powershell
+terraform state list | Select-String "vulnerable_lab"
+aws lambda get-function --function-name acp-lab-vuln-poisoned-tool --query "Configuration.FunctionName" --output text
+```
+
+If a resource you expected is missing, the fix is the same `terraform
+apply` command above with all the flags you want — Terraform will
+recreate anything missing from state without affecting anything else.
+
+Once it's confirmed on, this creates a CloudWatch log group and the AWS
+log-delivery pipeline (`aws_cloudwatch_log_delivery_source` /
+`_destination` / `_delivery` — the same generic mechanism AWS uses for
+S3 access logs, Route53 query logs, etc., pointed at this Gateway's
+ARN) and reports the log group name as a Terraform output:
 
 ```powershell
 terraform output gateway_log_group_name
@@ -851,6 +887,20 @@ HCP Terraform `cloud {}` block while that investigation is open.
 - Everything is tagged `Project = agentcore-pentest-lab` and
   `Ephemeral = true` for easy discovery and cleanup, and vulnerable
   resources are additionally tagged `VulnerableByDesign = true`.
+- **`-var` flags are not remembered between commands — this applies to
+  every toggle in this lab, not just one.** `terraform.tfvars` is the
+  only thing Terraform actually persists; any flag you only pass on the
+  command line has to be passed again on *every* future `apply`/`plan`,
+  or Terraform treats it as turned back off and destroys the
+  corresponding resources. This caused a real incident while building
+  this lab: enabling `enable_gateway_observability` without re-passing
+  the vulnerable-target flags silently destroyed them. If you're running
+  with any combination of toggles for more than a one-off test, put them
+  in `terraform.tfvars` instead of typing them each time — see
+  `terraform.tfvars.example`. Either way, verify state directly after
+  any apply you expect to be additive (`terraform state list | Select-String "vulnerable_lab"`,
+  or a direct `aws lambda get-function` call against a resource you
+  expect to exist) rather than trusting the apply's own printed summary.
 
 ## Reference: tools used in this lab
 
