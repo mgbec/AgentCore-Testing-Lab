@@ -51,6 +51,11 @@ output "scanner_api_key" {
   sensitive   = true
 }
 
+output "gateway_log_group_name" {
+  description = "CloudWatch log group receiving the Gateway's delivered APPLICATION_LOGS (tools/list, tools/call request/response bodies). Only set when var.enable_gateway_observability = true; null otherwise. See README.md 'Seeing what the agent and Gateway actually did (observability)'."
+  value       = var.enable_gateway_observability ? module.gateway_observability[0].log_group_name : null
+}
+
 output "any_vulnerable_target_active" {
   description = "Single boolean used by scripts/down.ps1 to decide whether to print a loud warning."
   value = (

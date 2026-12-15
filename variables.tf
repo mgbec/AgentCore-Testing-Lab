@@ -37,6 +37,28 @@ variable "enable_tool_calling" {
   default     = false
 }
 
+variable "enable_gateway_observability" {
+  description = <<-EOT
+    OPT-IN. When true, wires up CloudWatch log delivery for the
+    Gateway's APPLICATION_LOGS -- the only way to actually see what the
+    Gateway did (which tool was called, with what arguments, and what it
+    returned), since AgentCore does not configure a log destination for
+    Gateway resources by default (unlike the Agent Runtime, which gets
+    one automatically). Verified end-to-end during development: a real
+    tools/list call appeared in the delivered CloudWatch log group as
+    structured JSON (request/response body, trace_id, span_id) within
+    about a minute.
+
+    See README.md "Seeing what the agent and Gateway actually did
+    (observability)" for where to find this data once enabled, and
+    modules/gateway-observability/main.tf for why log_type is
+    specifically APPLICATION_LOGS (confirmed against the real AWS API,
+    not assumed).
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "foundation_model_id" {
   description = <<-EOT
     Bedrock foundation model ID used by the AgentCore Runtime's agent. Must

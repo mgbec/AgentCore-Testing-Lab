@@ -461,6 +461,13 @@ That's not a bug in the lab — it's the lab accurately showing you that
 no single tool covers every layer. The three scripts above are how you
 see each layer caught by the tool actually built for it.
 
+**Want to just watch the Gateway's raw traffic instead of running a
+scanner?** There's an optional setting, `enable_gateway_observability`,
+that saves every `tools/list`/`tools/call` request and response to a
+CloudWatch log you can read directly — see `README.md`'s "Seeing what
+the agent and Gateway actually did (observability)" section for how to
+turn it on and where to look.
+
 ## If something goes wrong
 
 Two issues came up while building and testing this lab, both already

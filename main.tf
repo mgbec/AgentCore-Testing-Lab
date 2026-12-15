@@ -28,6 +28,19 @@ module "mcp_target_safe" {
   gateway_role_name = module.agentcore_core.gateway_role_name
 }
 
+# Opt-in: CloudWatch log delivery for the Gateway's tool-call traffic.
+# See var.enable_gateway_observability in variables.tf and README.md
+# "Seeing what the agent and Gateway actually did (observability)".
+module "gateway_observability" {
+  source = "./modules/gateway-observability"
+  count  = var.enable_gateway_observability ? 1 : 0
+
+  name_prefix = var.name_prefix
+  aws_region  = var.aws_region
+  gateway_arn = module.agentcore_core.gateway_arn
+  gateway_id  = module.agentcore_core.gateway_id
+}
+
 # Scanner-facing front door: a plain HTTPS URL + API key that any scanner
 # can use to talk to the Agent Runtime, with no SigV4/custom code
 # required. This is the recommended default path for adding a new

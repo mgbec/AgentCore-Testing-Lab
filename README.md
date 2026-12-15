@@ -643,6 +643,80 @@ question than "can the agent be walked through a multi-step compromise,"
 and the list above is what scoping that larger question would actually
 require.
 
+## Seeing what the agent and Gateway actually did (observability)
+
+Everything above (Garak, Promptfoo, the detection scripts) tells you
+*whether* something happened. It doesn't show you the raw traffic — the
+exact prompt that triggered a tool call, which tool was called, what
+arguments it received, what it returned. That's a separate thing,
+called observability, and AgentCore doesn't turn it on for you by
+default for every resource.
+
+**There's no single CLI flag that turns tracing on everywhere.** It's
+two separate pieces:
+
+1. **A one-time account setup** (CloudWatch Transaction Search), which
+   has to be enabled once per AWS account/region before any AgentCore
+   trace/span data can be captured anywhere. Three AWS CLI commands —
+   see AWS's ["Add observability to your Amazon Bedrock AgentCore
+   resources"](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html)
+   doc for the exact commands. Not automated by this lab's Terraform,
+   since it's an account-level setting, not a per-resource one.
+2. **Per-resource log/trace delivery**, which Terraform *can* manage,
+   and which this lab does for the Gateway specifically — see below.
+
+### `enable_gateway_observability`: see the Gateway's tool-call traffic
+
+Set `enable_gateway_observability = true` (opt-in, default off) to wire
+up CloudWatch log delivery for the Gateway's `APPLICATION_LOGS`:
+
+```powershell
+terraform apply -var="enable_gateway_observability=true"
+```
+
+This creates a CloudWatch log group and the AWS log-delivery pipeline
+(`aws_cloudwatch_log_delivery_source` / `_destination` / `_delivery` —
+the same generic mechanism AWS uses for S3 access logs, Route53 query
+logs, etc., pointed at this Gateway's ARN) and reports the log group
+name as a Terraform output:
+
+```powershell
+terraform output gateway_log_group_name
+```
+
+**Verified against this lab's live deployment:** a real `tools/list`
+call, sent through `scripts/sigv4_proxy.py`, showed up in the delivered
+log group as structured JSON within about a minute — request body,
+response body, `trace_id`, `span_id`, and timestamps, for every step of
+the call. View it with:
+
+```powershell
+aws logs describe-log-streams --log-group-name (terraform output -raw gateway_log_group_name)
+aws logs get-log-events --log-group-name (terraform output -raw gateway_log_group_name) --log-stream-name "BedrockAgentCoreGateway_ApplicationLogs"
+```
+
+or open the log group directly in the [CloudWatch Logs
+console](https://console.aws.amazon.com/cloudwatch/home#logsV2:log-groups).
+
+**Why `APPLICATION_LOGS` specifically:** AWS's log-delivery API accepts
+exactly three `log_type` values for this resource type —
+`APPLICATION_LOGS`, `TRACES`, `USAGE_LOGS` — confirmed by calling the
+real API with a deliberately wrong value and reading its own
+`ValidationException`, rather than assuming from documentation alone.
+`APPLICATION_LOGS` is the one that carries the actual `tools/list` /
+`tools/call` request and response bodies; `TRACES` and `USAGE_LOGS` are
+narrower (OpenTelemetry spans; aggregate usage counters) and aren't
+wired up by this module.
+
+**What this does *not* cover:** the Agent Runtime already gets its own
+CloudWatch log group automatically (`/aws/bedrock-agentcore/runtimes/<agent-id>-DEFAULT`,
+used in Troubleshooting below) — no toggle needed for that one. Full
+OpenTelemetry tracing *inside* the agent's own code (spans for each step
+of its logic, not just the Gateway's own request/response log) requires
+instrumenting `lambda_src/runtime_agent/main.py` with the ADOT SDK,
+which this lab does not currently do — see AWS's observability docs
+linked above if you want to add that yourself.
+
 ## Troubleshooting
 
 ### Agent Runtime fails with `CREATE_FAILED` / "runtime process exited unexpectedly"
