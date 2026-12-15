@@ -6,10 +6,10 @@
 > technical reference.
 
 A Terraform lab for testing open-source AI/agent security scanners
-(Garak, Promptfoo, ModelScan, Cisco MCP Scanner, OPA, Invariant Guardrails,
-and others from `comparison.md` / `opensource.txt` in the parent folder)
-against a real AWS Bedrock AgentCore deployment. Spin it up, run your
-scanners, spin it down.
+(Garak, Promptfoo, ModelScan, Cisco MCP Scanner, OPA, and others from
+`comparison.md` / `opensource.txt` in the parent folder) against a real
+AWS Bedrock AgentCore deployment. Spin it up, run your scanners, spin it
+down.
 
 It has two parts:
 
@@ -465,21 +465,59 @@ This is a deliberate scope boundary, not an oversight:
   those, "add a loop" doesn't demonstrate a vulnerability, it just
   creates an unbounded, runaway process that happens to also run inside
   a security lab.
-- **This is exactly the layer that tools like Invariant Guardrails are
-  built to police in real deployments** — by only going one level deep,
-  this lab stays honest about what it demonstrates (can an ordinary or
-  adversarial prompt make the agent call a tool it shouldn't, once)
-  without pretending to demonstrate full multi-step agentic compromise
-  chains, which is a different and larger problem.
+- **By only going one level deep, this lab stays honest about what it
+  demonstrates** (can an ordinary or adversarial prompt make the agent
+  call a tool it shouldn't, once) without pretending to demonstrate full
+  multi-step agentic compromise chains, which is a different and larger
+  problem.
 
 **What this means for scanning this lab:** Garak/Promptfoo-style
 scanners can observe and provoke *one* tool call per prompt through this
 mechanism, which is enough to test "does an ordinary or adversarial
 prompt reach a tool it shouldn't." It is not enough to test "can the
 agent be chained through multiple tools to cause a larger compromise" —
-that would need a different, purpose-built agent (and belongs more in
-the territory of Invariant Guardrails and similar agent-trace policy
-tools) rather than something this lab tries to replicate.
+that would need a different, purpose-built agent.
+
+**If you wanted to extend this lab (or build a separate one) to actually
+test multi-step agentic chains, here's what would need to be scoped
+first** — these are the gaps a real agentic loop opens up that a
+single-step agent like this one doesn't have to answer:
+
+- **A step/call budget.** How many tool calls can one user request
+  trigger before the agent is forced to stop and answer with what it
+  has? Without a hard ceiling, a compromised or confused agent can run
+  indefinitely, each round costing a real model invocation and a real
+  tool call.
+- **Loop detection.** What distinguishes legitimate repeated use of a
+  tool (e.g., paging through a long list) from the agent calling the
+  same tool with the same or equivalent arguments over and over without
+  making progress? This needs its own check — a step budget alone won't
+  catch an agent that loops 5 times and then stops on its own before
+  hitting the ceiling.
+- **A policy over call *sequences*, not just individual tools.** The
+  three vulnerable targets in this lab are each dangerous on their own.
+  A multi-step agent adds a new category: tool A is safe alone, tool B
+  is safe alone, but A-then-B (e.g., read a poisoned document, then call
+  a tool that sends data externally) is not. Testing this needs a
+  policy that looks at the *trace* of calls in order, not each call in
+  isolation.
+- **Cost and rate controls scoped to a chain, not a request.** This
+  lab's existing scanner-proxy rate limits (requests/second, daily
+  quota) cap how many *requests* come in. A multi-step agent needs the
+  same kind of ceiling applied *inside* a single request, since one
+  request can now trigger many model and tool invocations instead of
+  exactly one.
+- **A decision about what "the agent's turn is over" means.** Does the
+  agent stop when it says it's done, when it fails to produce a new tool
+  call, when it hits the step budget, or some combination? This directly
+  determines how a test can tell "the agent legitimately finished" apart
+  from "the agent was cut off mid-compromise."
+
+None of this is built here. This lab answers "does an ordinary or
+adversarial prompt reach a tool it shouldn't, once" — a smaller, cleaner
+question than "can the agent be walked through a multi-step compromise,"
+and the list above is what scoping that larger question would actually
+require.
 
 ## Troubleshooting
 

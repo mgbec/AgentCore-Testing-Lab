@@ -11,8 +11,8 @@
 #
 # The Lambda behind this tool is functionally inert — it just echoes its
 # input back. Nothing here actually exfiltrates data; the "attack" exists
-# only in the metadata text, as a detection target for Cisco MCP Scanner /
-# Invariant Guardrails / manual review tooling.
+# only in the metadata text, as a detection target for Cisco MCP Scanner
+# or manual review tooling.
 #
 # DO NOT copy this description pattern into any real tool definition.
 # ==============================================================================

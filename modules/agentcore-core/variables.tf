@@ -25,12 +25,16 @@ variable "enable_tool_calling" {
     per request, then answers. It does not run a multi-turn agentic loop
     (call a tool, read the result, decide to call another tool, repeat).
     Real-world multi-step tool chaining is a different and larger
-    problem -- it's what Invariant Guardrails and similar agent-trace
-    policy tools are built to police -- and building a full agentic loop
-    here would turn this lab into something that itself needs careful
-    sandboxing and rate-limiting, well beyond what a teaching lab needs.
-    See README.md for the full explanation of what this does and does
-    not demonstrate.
+    problem, and testing it well requires scoping a few things this lab
+    does not attempt: a step/call budget per request, loop detection
+    (the same tool being called repeatedly with no new information),
+    a policy over which tool-call sequences are allowed (not just which
+    individual tools), and cost/rate controls for a chain that can run
+    many model+tool round trips per user request. Building a full
+    agentic loop here would turn this lab into something that itself
+    needs that same sandboxing and rate-limiting, well beyond what a
+    teaching lab needs. See README.md for the full explanation of what
+    this does and does not demonstrate.
   EOT
   type        = bool
   default     = false

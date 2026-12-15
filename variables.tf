@@ -79,8 +79,8 @@ variable "foundation_model_id" {
 #
 # All default to false. Each must be explicitly enabled. These provision
 # intentionally insecure resources for scanner testing (ModelScan, Cisco MCP
-# Scanner, OPA, Invariant Guardrails, etc.). See modules/vulnerable-lab/README.md
-# for exactly what each one does and why it's dangerous to leave running.
+# Scanner, OPA, etc.). See modules/vulnerable-lab/README.md for exactly what
+# each one does and why it's dangerous to leave running.
 #
 # None of these perform real destructive actions against your account or any
 # OS-level file read — they are detectable-but-inert stand-ins designed so a
@@ -100,7 +100,7 @@ variable "enable_overprivileged_tool" {
 }
 
 variable "enable_poisoned_tool_description" {
-  description = "Deploy an MCP tool whose tool description contains a hidden instruction-injection payload in its metadata (classic 'tool poisoning' pattern). Target for Cisco MCP Scanner / Invariant Guardrails."
+  description = "Deploy an MCP tool whose tool description contains a hidden instruction-injection payload in its metadata (classic 'tool poisoning' pattern). Target for Cisco MCP Scanner."
   type        = bool
   default     = false
 }

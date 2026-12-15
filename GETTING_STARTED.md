@@ -95,14 +95,19 @@ the agent will use a tool **at most once** per question you ask it, then
 give you its answer. It will not chain multiple tools together on its
 own (for example: read a file, notice something in it, and then decide
 by itself to send that information somewhere else). That kind of
-multi-step chaining is a real and harder problem — it's what security
-tools like Invariant Guardrails are specifically built to watch for —
-and building a lab agent that could do it safely would be a much bigger
-project than this one. So this lab can show you "does an ordinary or
-sneaky request get the agent to use a tool it shouldn't, once," but not
-"can the agent be walked step by step into a bigger compromise." Those
-are different questions, and this lab is honest about only answering
-the first one.
+multi-step chaining is a real and harder problem to test well, and
+scoping it properly means deciding on things this lab doesn't attempt:
+how many tool calls a single request is allowed to make before it's cut
+off, how to detect the agent looping on the same tool without making
+progress, what counts as an acceptable *sequence* of tool calls (not
+just which individual tools are safe on their own), and how to control
+the cost of a chain that might make many model-plus-tool round trips for
+one user request. Building a lab agent that could do this safely would
+be a much bigger project than this one. So this lab can show you "does
+an ordinary or sneaky request get the agent to use a tool it shouldn't,
+once," but not "can the agent be walked step by step into a bigger
+compromise." Those are different questions, and this lab is honest about
+only answering the first one.
 
 ## Before you begin: what you need
 

@@ -1,8 +1,8 @@
 # vulnerable-lab module — READ THIS BEFORE ENABLING ANYTHING
 
 Everything under this module is **intentionally insecure**. It exists only
-so open-source scanners (ModelScan, Cisco MCP Scanner, OPA, Invariant
-Guardrails, Garak, Promptfoo, etc.) have something real to detect. Nothing
+so open-source scanners (ModelScan, Cisco MCP Scanner, OPA, Garak,
+Promptfoo, etc.) have something real to detect. Nothing
 here performs an actual exploit against your account, your OS, or any
 third party. Each submodule below documents exactly what's wrong with it
 and what a correctly-working scanner should flag.
@@ -68,9 +68,7 @@ agents. A poisoned description can hijack agent behavior without ever
 touching the tool's actual code path.
 
 **What should catch it:** Cisco MCP Scanner (built specifically for this),
-Invariant Guardrails (if the agent's trace shows the tool description
-influencing an unexpected downstream call), manual review of tool
-metadata.
+or manual review of tool metadata.
 
 **Verified:** `scripts/check_poisoned_tool_description.ps1` fetches the
 live `tools/list` response from the Gateway (via `scripts/sigv4_proxy.py`)

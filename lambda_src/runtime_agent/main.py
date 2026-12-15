@@ -5,7 +5,7 @@ This is intentionally a small, plain HTTP agent (no framework dependency)
 so the lab has no external pip packages beyond boto3/botocore to vendor
 into the deployment zip. It exposes a single POST endpoint and is meant
 purely as *something real* for the Gateway and scanners (Garak,
-Promptfoo, Invariant Guardrails, etc.) to talk to.
+Promptfoo, etc.) to talk to.
 
 AgentCore Runtime invokes the container/code via HTTP POST to the path
 configured by the runtime's protocol. For the basic HTTP server protocol,
@@ -40,14 +40,17 @@ a deliberate scope boundary, not an oversight:
     in the first place (e.g. an agent reads a poisoned document, then
     decides on its own to call a second tool to exfiltrate data) — but
     building and safely bounding a real agentic loop is a much bigger
-    piece of software than a teaching lab needs. It would need its own
-    step limits, loop-detection, and cost controls to avoid becoming a
-    genuinely unbounded, runaway process.
-  - This is exactly the layer that tools like Invariant Guardrails are
-    built to police in real deployments — by only going one level deep,
-    this lab stays honest about demonstrating "can a prompt make the
-    agent call a tool it shouldn't" without pretending to demonstrate
-    full multi-step agentic compromise chains.
+    piece of software than a teaching lab needs. Testing it properly
+    means scoping things this lab doesn't attempt: a step/call budget
+    per request, loop-detection (telling legitimate repeated tool use
+    apart from the agent looping without making progress), a policy
+    over allowed call *sequences* (not just which individual tools are
+    safe alone), and cost/rate controls sized to a multi-call chain
+    instead of a single request.
+  - By only going one level deep, this lab stays honest about
+    demonstrating "can a prompt make the agent call a tool it shouldn't"
+    without pretending to demonstrate full multi-step agentic compromise
+    chains.
   - See README.md for more on this and what it means for what you can
     and can't observe when scanning this lab with Garak/Promptfoo.
 """
