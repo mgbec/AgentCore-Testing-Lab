@@ -1,0 +1,76 @@
+"""
+Demo agent for the IAM agent and workload identity (preview) demo.
+
+Deployed only by scripts/workload_identity/wi_demo.py, as its own AgentCore
+Runtime with a workload identity template attached. It is NOT the lab's main
+agent (lambda_src/runtime_agent/main.py), which Terraform manages.
+
+WHAT IT SHOWS
+On each invocation it tries to read one protected S3 object twice:
+
+  with_identity     A boto3 client created after `bedrock_agentcore` is
+                    imported. The AgentCore SDK gives it execution-role
+                    credentials that carry the agent's SPIFFE identity.
+
+  without_identity  A boto3 client created BEFORE the SDK import, from its
+                    own boto3.Session. It keeps the execution role's plain
+                    credentials, with no identity attached.
+
+During the preview, AWS documents that an agent holds both kinds of
+credentials. A bucket policy that only *allows* the agent's identity does
+not stop the second kind, because the execution role's own IAM policy
+already grants access. Only an explicit Deny on the role, when the identity
+doesn't match, closes that gap. wi_demo.py switches the bucket policy
+between those two versions so you can see the difference.
+
+WHY A SEPARATE boto3.Session FOR THE NO-IDENTITY CLIENT
+The SDK re-points boto3's *default* session at the identity credentials
+once it's installed (confirmed by reading
+bedrock_agentcore/runtime/workload_identity_credentials.py in SDK 1.30.0).
+A separate Session whose client was created before the import keeps the
+credentials it already resolved, so it reliably models "a call made with the
+execution role's credentials alone".
+"""
+
+import os
+
+import boto3
+from botocore.exceptions import ClientError
+
+BUCKET = os.environ["WI_DEMO_BUCKET"]
+KEY = os.environ.get("WI_DEMO_KEY", "protected/secret.txt")
+REGION = os.environ.get("AWS_REGION", "us-east-1")
+
+# Must stay ABOVE the bedrock_agentcore import. Creating the client resolves
+# the execution role's plain credentials now; the client keeps them.
+_s3_without_identity = boto3.Session(region_name=REGION).client("s3")
+
+from bedrock_agentcore import BedrockAgentCoreApp  # noqa: E402  (order is the point)
+
+app = BedrockAgentCoreApp()
+
+
+def _try_read(client):
+    try:
+        obj = client.get_object(Bucket=BUCKET, Key=KEY)
+        return {"result": "ALLOWED", "bytes": obj["ContentLength"]}
+    except ClientError as e:
+        code = e.response.get("Error", {}).get("Code", "Unknown")
+        return {"result": "DENIED" if code == "AccessDenied" else "ERROR", "error_code": code}
+
+
+@app.entrypoint
+def handler(payload, context):
+    # Created inside the handler, after the SDK import, so it uses the
+    # identity-bearing credentials the SDK obtained for this request.
+    s3_with_identity = boto3.client("s3", region_name=REGION)
+    return {
+        "bucket": BUCKET,
+        "key": KEY,
+        "with_identity": _try_read(s3_with_identity),
+        "without_identity": _try_read(_s3_without_identity),
+    }
+
+
+if __name__ == "__main__":
+    app.run()

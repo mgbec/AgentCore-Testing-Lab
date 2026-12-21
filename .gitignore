@@ -31,6 +31,9 @@ promptfoo_results.*
 # check_poisoned_tool_description.ps1 -OutFile -- local run history,
 # regenerable any time the lab is deployed, not meant to be committed.
 results/
+# What scripts/workload_identity/wi_demo.py created (names/ARNs), so its
+# teardown knows what to delete. Account-specific; never commit.
+scripts/workload_identity/.wi_demo_state.json
 .promptfoo/
 
 # OS/editor noise

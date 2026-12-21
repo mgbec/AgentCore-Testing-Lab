@@ -56,6 +56,14 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw "terraform destroy failed" }
 
+    # The workload identity demo is created by a CLI script, outside Terraform,
+    # so terraform destroy never removes it. Warn instead of guessing.
+    if (Test-Path (Join-Path $repoRoot "scripts\workload_identity\.wi_demo_state.json")) {
+        Write-Host ""
+        Write-Host "*** The workload identity demo is still deployed (not managed by Terraform). ***" -ForegroundColor Yellow
+        Write-Host "    Remove it with: python scripts\workload_identity\wi_demo.py teardown" -ForegroundColor Yellow
+    }
+
     Write-Host ""
     Write-Host "== Done. Verify in the AWS console that no AgentCore/Lambda/S3 resources remain tagged Project=agentcore-pentest-lab. ==" -ForegroundColor Green
 }

@@ -482,6 +482,26 @@ CloudWatch log you can read directly — see `README.md`'s "Seeing what
 the agent and Gateway actually did (observability)" section for how to
 turn it on and where to look.
 
+## Optional: giving an agent its own identity (preview)
+
+AWS has a preview feature that gives an AI agent its own identity, a
+name like `spiffe://.../runtime/acp_lab_wi_demo/...`, separate from the
+AWS role it runs as. You can then write rules such as "only this agent
+may read this file."
+
+The lab includes a script that tests whether such a rule actually holds.
+It doesn't, unless you write it carefully. During the preview, the agent
+also carries its role's plain credentials, without the identity. A rule
+that only says "allow this agent" still lets those plain credentials in.
+The script shows this happening, then applies AWS's recommended fix and
+shows the plain credentials getting blocked.
+
+This part runs from its own script, not Terraform, and needs a workload
+identity provider set up in IAM first. See `README.md`'s "Agent and
+workload identity (IAM, preview): CLI demo" for the exact commands. It
+also has its **own cleanup command**: `.\scripts\down.ps1` doesn't remove
+it, though it will remind you if it's still running.
+
 ## If something goes wrong
 
 Two issues came up while building and testing this lab, both already

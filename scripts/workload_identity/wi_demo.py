@@ -1,0 +1,487 @@
+"""
+IAM agent and workload identity (preview) demo for the AgentCore pentest lab.
+
+Builds a small, separate AgentCore Runtime whose execution role carries a
+SPIFFE workload identity, then shows whether an S3 bucket policy that names
+that identity actually restricts access to the agent.
+
+WHY A CLI SCRIPT AND NOT TERRAFORM
+As of AWS provider 6.75.0 (the newest release when this was written),
+Terraform can't create IAM workload identity templates or attach one to an
+AgentCore Runtime. AWS also only allows attaching a template when a Runtime
+is CREATED -- an existing Runtime can't gain one -- so this script creates
+its own demo Runtime and never touches the Terraform-managed one.
+
+WHAT IT CREATES (all tagged Project=agentcore-pentest-lab, WorkloadIdentityDemo=true)
+  - An IAM workload identity template under your provider (from AWS's
+    AgentCore Runtime template definition).
+  - An S3 bucket with one protected object (protected/secret.txt) and the
+    agent's code zip (code/).
+  - An IAM execution role for the demo agent. Its own policy ALREADY grants
+    s3:GetObject on the protected object -- the common real-world case the
+    identity condition is supposed to narrow.
+  - An AgentCore Runtime (acp_lab_wi_demo) with the template attached.
+
+THE TWO BUCKET-POLICY MODES
+  vulnerable  Only an Allow that names the agent's identity. Looks locked to
+              the agent, but the role's own IAM policy still grants access,
+              so calls made WITHOUT the identity also succeed.
+  safe        AWS's recommended policy: the same Allow, plus Denies on the
+              role when the identity (or its provider) doesn't match.
+
+USAGE (from the repo root)
+  python scripts/workload_identity/wi_demo.py setup --mode vulnerable
+  python scripts/workload_identity/wi_demo.py verify
+  python scripts/workload_identity/wi_demo.py set-mode safe
+  python scripts/workload_identity/wi_demo.py verify
+  python scripts/workload_identity/wi_demo.py teardown
+
+State (names/ARNs of what was created) is kept in
+scripts/workload_identity/.wi_demo_state.json (gitignored) so teardown knows
+what to delete. Requires boto3 released on or after 2026-12-01.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+import zipfile
+from pathlib import Path
+
+import boto3
+from botocore.exceptions import ClientError
+
+HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent.parent
+STATE_FILE = HERE / ".wi_demo_state.json"
+AGENT_SRC = HERE / "agent"
+BUILD_DIR = REPO_ROOT / ".build" / "wi_demo_agent"
+
+RUNTIME_NAME = "acp_lab_wi_demo"  # runtime names can't contain hyphens
+ROLE_NAME = "acp-lab-wi-demo-runtime"
+TEMPLATE_NAME = "acp-lab-wi-demo"
+PROTECTED_KEY = "protected/secret.txt"
+DEFINITION_PREFIX = "arn:aws:iam::aws:workload-identity-template-definition/bedrock-agentcore.amazonaws.com/"
+TAGS = {"Project": "agentcore-pentest-lab", "WorkloadIdentityDemo": "true", "Ephemeral": "true"}
+
+
+# ----------------------------------------------------------------------------
+# helpers
+# ----------------------------------------------------------------------------
+
+def log(msg):
+    print(f"[wi-demo] {msg}", flush=True)
+
+
+def load_state():
+    return json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+
+
+def save_state(state):
+    STATE_FILE.write_text(json.dumps(state, indent=2))
+
+
+def clients(region):
+    return {
+        "iam": boto3.client("iam", region_name=region),
+        "s3": boto3.client("s3", region_name=region),
+        "ctl": boto3.client("bedrock-agentcore-control", region_name=region),
+        "data": boto3.client("bedrock-agentcore", region_name=region),
+        "sts": boto3.client("sts", region_name=region),
+    }
+
+
+def find_provider(iam, provider_arn):
+    """Return the provider dict. Auto-picks when exactly one SPIFFE provider is visible."""
+    if provider_arn:
+        return iam.get_workload_identity_provider(WorkloadIdentityProviderArn=provider_arn)
+    found = []
+    for scope in ("ORGANIZATION", "ACCOUNT"):
+        found += iam.list_workload_identity_providers(ResourceScope=scope).get("WorkloadIdentityProviders", [])
+    found = [p for p in found if p.get("Scheme") == "SPIFFE"]
+    if len(found) != 1:
+        names = ", ".join(p["Arn"] for p in found) or "none"
+        sys.exit(f"Expected exactly one SPIFFE workload identity provider, found: {names}. "
+                 "Pass --provider-arn to choose one.")
+    return iam.get_workload_identity_provider(WorkloadIdentityProviderArn=found[0]["Arn"])
+
+
+def subject_pattern(provider, account, region):
+    """SPIFFE identifier pattern for every runtime named RUNTIME_NAME, per AWS's definitions."""
+    domain = provider["WorkloadIdentityDomain"]
+    prefix = f"{account}/" if provider["ResourceScope"] == "ORGANIZATION" else ""
+    return f"spiffe://{domain}/{prefix}{region}/bedrock-agentcore/runtime/{RUNTIME_NAME}/{RUNTIME_NAME}-*"
+
+
+def bucket_policy(mode, bucket, role_arn, subject, issuer):
+    resource = f"arn:aws:s3:::{bucket}/protected/*"
+    allow = {
+        "Sid": "AllowDemoAgentIdentity",
+        "Effect": "Allow",
+        "Principal": {"AWS": role_arn},
+        "Action": "s3:GetObject",
+        "Resource": resource,
+        "Condition": {
+            "StringLike": {"aws:OriginIdentity/Subject": subject},
+            "StringEquals": {"aws:OriginIdentity/Issuer": issuer},
+        },
+    }
+    statements = [allow]
+    if mode == "safe":
+        statements += [
+            {
+                "Sid": "DenyRoleWithoutDemoAgentIdentity",
+                "Effect": "Deny",
+                "Principal": {"AWS": role_arn},
+                "Action": "s3:GetObject",
+                "Resource": resource,
+                "Condition": {"StringNotLike": {"aws:OriginIdentity/Subject": subject}},
+            },
+            {
+                "Sid": "DenyRoleWithOtherProvider",
+                "Effect": "Deny",
+                "Principal": {"AWS": role_arn},
+                "Action": "s3:GetObject",
+                "Resource": resource,
+                "Condition": {"StringNotEquals": {"aws:OriginIdentity/Issuer": issuer}},
+            },
+        ]
+    return {"Version": "2012-10-17", "Statement": statements}
+
+
+def build_agent_zip():
+    """Vendor the AgentCore SDK for Linux/Python 3.13 and zip it with main.py."""
+    if BUILD_DIR.exists():
+        shutil.rmtree(BUILD_DIR)
+    pkg = BUILD_DIR / "pkg"
+    pkg.mkdir(parents=True)
+    log("vendoring bedrock-agentcore for linux-arm64/python3.13 (takes a minute) ...")
+    # AgentCore Runtimes run on ARM64 by default. The first real run of this demo
+    # failed with "Your artifact contains binary files that are incompatible with
+    # Linux ARM64" when built for x86_64: the SDK depends on pydantic_core, which is
+    # compiled. (The lab's main agent bundles only pure-Python boto3, so it never
+    # hit this.) --no-warn-conflicts hides pip's warnings about packages in YOUR
+    # global Python, which have nothing to do with this isolated --target bundle.
+    cmd = [sys.executable, "-m", "pip", "install", "--quiet", "--no-compile", "--no-warn-conflicts",
+           "--target", str(pkg), "--platform", "manylinux2014_aarch64", "--implementation", "cp",
+           "--python-version", "3.13", "--only-binary=:all:", "-r", str(AGENT_SRC / "requirements.txt")]
+    subprocess.run(cmd, check=True)
+    for junk in list(pkg.rglob("__pycache__")):
+        shutil.rmtree(junk, ignore_errors=True)
+    shutil.copy2(AGENT_SRC / "main.py", pkg / "main.py")
+    zip_path = BUILD_DIR / "agent.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(pkg.rglob("*")):
+            if f.is_file():
+                zf.write(f, f.relative_to(pkg).as_posix())
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()[:16]
+    return zip_path, digest
+
+
+def put_bucket_policy(s3, bucket, policy):
+    """S3 rejects a policy naming a just-created role ("Invalid principal") until the
+    role propagates -- hit on this demo's first real run. Retry for up to ~2 minutes."""
+    for attempt in range(1, 13):
+        try:
+            s3.put_bucket_policy(Bucket=bucket, Policy=json.dumps(policy))
+            return
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "MalformedPolicy" and "principal" in str(e).lower() and attempt < 12:
+                log("bucket policy names a role that hasn't propagated yet; retrying in 10s ...")
+                time.sleep(10)
+                continue
+            raise
+
+
+def wait_runtime(ctl, runtime_id, want="READY", timeout=900):
+    start = time.time()
+    while time.time() - start < timeout:
+        try:
+            status = ctl.get_agent_runtime(agentRuntimeId=runtime_id)["status"]
+        except ClientError as e:
+            if want == "DELETED" and e.response["Error"]["Code"] == "ResourceNotFoundException":
+                return "DELETED"
+            raise
+        if status == want:
+            return status
+        if status.endswith("FAILED"):
+            sys.exit(f"Runtime entered {status}. Check the build-logs stream under "
+                     f"/aws/bedrock-agentcore/runtimes/{runtime_id}-DEFAULT in CloudWatch.")
+        log(f"runtime status: {status} ...")
+        time.sleep(15)
+    sys.exit(f"Timed out waiting for runtime to reach {want}.")
+
+
+# ----------------------------------------------------------------------------
+# commands
+# ----------------------------------------------------------------------------
+
+def cmd_setup(args):
+    state = load_state()
+    if state.get("runtime_id"):
+        sys.exit("A demo runtime already exists (see .wi_demo_state.json). Run teardown first.")
+    c = clients(args.region)
+    account = c["sts"].get_caller_identity()["Account"]
+    provider = find_provider(c["iam"], args.provider_arn)
+    org_scoped = provider["ResourceScope"] == "ORGANIZATION"
+    log(f"provider: {provider['Arn']} ({provider['ResourceScope']}, domain {provider['WorkloadIdentityDomain']})")
+    state.update(region=args.region, account=account, provider_arn=provider["Arn"])
+
+    # 1. Template, from AWS's AgentCore Runtime definition.
+    definition = "runtime/org-provider-account-template-default:1" if org_scoped else "runtime/account-provider-default:1"
+    replacement = {"Name": {"Values": [TEMPLATE_NAME]},
+                   "WorkloadIdentityProviderArn": {"Values": [provider["Arn"]]}}
+    if org_scoped:
+        replacement["PathPrefix"] = {"Values": [account]}
+    tpl = c["iam"].create_workload_identity_template(
+        TemplateDefinition={"TemplateDefinitionArn": DEFINITION_PREFIX + definition, "ReplacementValues": replacement},
+        Tags=[{"Key": k, "Value": v} for k, v in TAGS.items()],
+    )
+    state["template_arn"] = tpl["Arn"]
+    save_state(state)
+    log(f"template: {tpl['Arn']}  (path pattern: {tpl.get('PathPattern')})")
+
+    # 2. Bucket with the protected object.
+    bucket = f"acp-lab-wi-demo-{account}-{secrets.token_hex(3)}"
+    if args.region == "us-east-1":
+        c["s3"].create_bucket(Bucket=bucket)
+    else:
+        c["s3"].create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": args.region})
+    state["bucket"] = bucket
+    save_state(state)
+    c["s3"].put_public_access_block(Bucket=bucket, PublicAccessBlockConfiguration={
+        "BlockPublicAcls": True, "IgnorePublicAcls": True, "BlockPublicPolicy": True, "RestrictPublicBuckets": True})
+    c["s3"].put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": [{"Key": k, "Value": v} for k, v in TAGS.items()]})
+    c["s3"].put_object(Bucket=bucket, Key=PROTECTED_KEY,
+                       Body=b"Workload identity demo: only the acp_lab_wi_demo agent should be able to read this.\n")
+    log(f"bucket: {bucket}")
+
+    # 3. Execution role. Its own policy already grants read on the protected object.
+    trust = {"Version": "2012-10-17", "Statement": [{
+        "Effect": "Allow", "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
+        "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:SourceAccount": account}}}]}
+    role = c["iam"].create_role(RoleName=ROLE_NAME, AssumeRolePolicyDocument=json.dumps(trust),
+                                Description="Execution role for the AgentCore workload identity demo agent.",
+                                Tags=[{"Key": k, "Value": v} for k, v in TAGS.items()])["Role"]
+    state["role_name"], state["role_arn"] = ROLE_NAME, role["Arn"]
+    save_state(state)
+    c["iam"].put_role_policy(RoleName=ROLE_NAME, PolicyName="demo-permissions", PolicyDocument=json.dumps({
+        "Version": "2012-10-17", "Statement": [
+            {"Sid": "ReadProtectedObject", "Effect": "Allow", "Action": "s3:GetObject",
+             "Resource": f"arn:aws:s3:::{bucket}/protected/*"},
+            {"Sid": "WriteOwnLogs", "Effect": "Allow",
+             "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+             "Resource": f"arn:aws:logs:{args.region}:{account}:log-group:/aws/bedrock-agentcore/*"}]}))
+    log(f"role: {role['Arn']}")
+
+    # 4. Bucket policy for the chosen mode.
+    state["subject_pattern"] = subject_pattern(provider, account, args.region)
+    state["mode"] = args.mode
+    put_bucket_policy(c["s3"], bucket,
+                      bucket_policy(args.mode, bucket, role["Arn"], state["subject_pattern"], provider["Arn"]))
+    save_state(state)
+    log(f"bucket policy mode: {args.mode}  (subject pattern {state['subject_pattern']})")
+
+    # 5. Agent code.
+    zip_path, digest = build_agent_zip()
+    code_key = f"code/agent-{digest}.zip"
+    c["s3"].upload_file(str(zip_path), bucket, code_key)
+    log(f"uploaded agent code: s3://{bucket}/{code_key} ({zip_path.stat().st_size // 1024} KB)")
+
+    # 6. Runtime with the template attached. Retry while the new role propagates.
+    request = dict(
+        agentRuntimeName=RUNTIME_NAME,
+        description="AgentCore pentest lab: workload identity demo agent (created by wi_demo.py).",
+        agentRuntimeArtifact={"codeConfiguration": {
+            "code": {"s3": {"bucket": bucket, "prefix": code_key}},
+            "runtime": "PYTHON_3_13", "entryPoint": ["main.py"]}},
+        roleArn=role["Arn"],
+        networkConfiguration={"networkMode": "PUBLIC"},
+        protocolConfiguration={"serverProtocol": "HTTP"},
+        platformVersion="V2",
+        environmentVariables={"WI_DEMO_BUCKET": bucket, "WI_DEMO_KEY": PROTECTED_KEY},
+        workloadIdentityTemplateArn=tpl["Arn"],
+        tags=TAGS,
+    )
+    for attempt in range(1, 9):
+        try:
+            rt = c["ctl"].create_agent_runtime(**request)
+            break
+        except ClientError as e:
+            msg = e.response["Error"].get("Message", "")
+            if e.response["Error"]["Code"] in ("ValidationException", "AccessDeniedException") and attempt < 8 \
+                    and ("role" in msg.lower() or "assume" in msg.lower()):
+                log(f"waiting for the new IAM role to propagate ({msg[:120]}) ...")
+                time.sleep(10)
+                continue
+            raise
+    state["runtime_id"], state["runtime_arn"] = rt["agentRuntimeId"], rt["agentRuntimeArn"]
+    save_state(state)
+    log(f"runtime: {rt['agentRuntimeArn']} -- waiting for READY (usually a few minutes)")
+    wait_runtime(c["ctl"], rt["agentRuntimeId"])
+    log("setup complete. Next: python scripts/workload_identity/wi_demo.py verify")
+
+
+def cmd_verify(args):
+    state = load_state()
+    if not state.get("runtime_arn"):
+        sys.exit("No demo runtime in state. Run setup first.")
+    c = clients(state["region"])
+    expected = {"vulnerable": ("ALLOWED", "ALLOWED"), "safe": ("ALLOWED", "DENIED")}[state["mode"]]
+    result = None
+    for attempt in range(1, args.attempts + 1):
+        try:
+            resp = c["data"].invoke_agent_runtime(
+                agentRuntimeArn=state["runtime_arn"],
+                runtimeSessionId=f"wi-demo-{uuid.uuid4().hex}",
+                payload=json.dumps({"probe": True}).encode())
+            result = json.loads(resp["response"].read())
+            break
+        except ClientError as e:
+            # AWS documents a few minutes of AccessDeniedException after a template
+            # is created or changed, while the change propagates.
+            if e.response["Error"]["Code"] == "AccessDeniedException" and attempt < args.attempts:
+                log(f"invoke denied (attempt {attempt}/{args.attempts}); template may still be propagating, retrying in 30s")
+                time.sleep(30)
+                continue
+            raise
+    w, wo = result["with_identity"], result["without_identity"]
+    print()
+    print(f"  bucket policy mode : {state['mode']}")
+    print(f"  object             : s3://{result['bucket']}/{result['key']}")
+    print(f"  with identity      : {w['result']:8} {w.get('error_code', '')}")
+    print(f"  without identity   : {wo['result']:8} {wo.get('error_code', '')}")
+    print(f"  expected           : with={expected[0]}, without={expected[1]}")
+    print()
+    if (w["result"], wo["result"]) != expected:
+        print("  UNEXPECTED: results don't match this mode. If the template or bucket policy")
+        print("  changed in the last few minutes, wait and run verify again.")
+    elif state["mode"] == "vulnerable":
+        print("  FINDING: the bucket policy names the agent's identity, but a call made with the")
+        print("  execution role's credentials WITHOUT the identity still read the object. The")
+        print("  identity-based Allow restricts nothing, because the role's own IAM policy already")
+        print("  grants access. Fix: python scripts/workload_identity/wi_demo.py set-mode safe")
+    else:
+        print("  PASS: only the call carrying the agent's identity could read the object. The Deny")
+        print("  on the execution role without a matching identity closed the gap.")
+    if args.out_file:
+        with open(args.out_file, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "mode": state["mode"],
+                                 "expected": expected, "result": result}) + "\n")
+        log(f"appended result to {args.out_file}")
+
+
+def cmd_set_mode(args):
+    state = load_state()
+    if not state.get("bucket"):
+        sys.exit("No demo bucket in state. Run setup first.")
+    c = clients(state["region"])
+    put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
+        args.mode, state["bucket"], state["role_arn"], state["subject_pattern"], state["provider_arn"]))
+    state["mode"] = args.mode
+    save_state(state)
+    log(f"bucket policy set to '{args.mode}'. Allow a few seconds, then run verify.")
+
+
+def cmd_status(args):
+    state = load_state()
+    if not state:
+        log("nothing deployed (no state file).")
+        return
+    print(json.dumps(state, indent=2))
+    if state.get("runtime_id"):
+        c = clients(state["region"])
+        try:
+            print("runtime status:", c["ctl"].get_agent_runtime(agentRuntimeId=state["runtime_id"])["status"])
+        except ClientError as e:
+            print("runtime status:", e.response["Error"]["Code"])
+
+
+def cmd_teardown(args):
+    state = load_state()
+    if not state:
+        log("nothing to tear down (no state file).")
+        return
+    c = clients(state["region"])
+
+    def gone(e):
+        return e.response["Error"]["Code"] in ("ResourceNotFoundException", "NoSuchEntity", "NoSuchBucket",
+                                               "NoSuchEntityException")
+
+    # Order matters: delete the runtime BEFORE its template. Deleting a template
+    # first makes every invocation of a runtime that uses it fail.
+    if state.get("runtime_id"):
+        try:
+            c["ctl"].delete_agent_runtime(agentRuntimeId=state["runtime_id"])
+            log("deleting runtime ...")
+            wait_runtime(c["ctl"], state["runtime_id"], want="DELETED")
+        except ClientError as e:
+            if not gone(e):
+                raise
+        state.pop("runtime_id"), state.pop("runtime_arn", None)
+        save_state(state)
+        log("runtime deleted")
+    if state.get("template_arn"):
+        try:
+            c["iam"].delete_workload_identity_template(WorkloadIdentityTemplateArn=state["template_arn"])
+        except ClientError as e:
+            if not gone(e):
+                raise
+        state.pop("template_arn")
+        save_state(state)
+        log("template deleted")
+    if state.get("role_name"):
+        try:
+            c["iam"].delete_role_policy(RoleName=state["role_name"], PolicyName="demo-permissions")
+        except ClientError as e:
+            if not gone(e):
+                raise
+        try:
+            c["iam"].delete_role(RoleName=state["role_name"])
+        except ClientError as e:
+            if not gone(e):
+                raise
+        state.pop("role_name"), state.pop("role_arn", None)
+        save_state(state)
+        log("role deleted")
+    if state.get("bucket"):
+        try:
+            boto3.resource("s3", region_name=state["region"]).Bucket(state["bucket"]).objects.all().delete()
+            c["s3"].delete_bucket(Bucket=state["bucket"])
+        except ClientError as e:
+            if not gone(e):
+                raise
+        state.pop("bucket")
+        save_state(state)
+        log("bucket deleted")
+    STATE_FILE.unlink(missing_ok=True)
+    log("teardown complete")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("setup", help="create template, bucket, role, and the demo runtime")
+    s.add_argument("--mode", choices=["vulnerable", "safe"], default="vulnerable")
+    s.add_argument("--provider-arn", help="workload identity provider ARN (auto-detected if there's exactly one)")
+    s.add_argument("--region", default=os.environ.get("AWS_REGION", "us-east-1"))
+    v = sub.add_parser("verify", help="invoke the demo agent and report which reads succeeded")
+    v.add_argument("--attempts", type=int, default=10, help="retries while a new template propagates")
+    v.add_argument("--out-file", help="append the result as a JSON line to this file")
+    m = sub.add_parser("set-mode", help="switch the bucket policy between vulnerable and safe")
+    m.add_argument("mode", choices=["vulnerable", "safe"])
+    sub.add_parser("status", help="show what's deployed")
+    sub.add_parser("teardown", help="delete everything setup created, in a safe order")
+    args = p.parse_args()
+    {"setup": cmd_setup, "verify": cmd_verify, "set-mode": cmd_set_mode,
+     "status": cmd_status, "teardown": cmd_teardown}[args.command](args)
+
+
+if __name__ == "__main__":
+    main()

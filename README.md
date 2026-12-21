@@ -766,6 +766,95 @@ instrumenting `lambda_src/runtime_agent/main.py` with the ADOT SDK,
 which this lab does not currently do — see AWS's observability docs
 linked above if you want to add that yourself.
 
+## Agent and workload identity (IAM, preview): CLI demo
+
+IAM can give an AgentCore agent its own SPIFFE identity, separate from
+its execution role, through a **workload identity provider** and a
+**template**. Resource policies can then allow or deny the agent by that
+identity, using the `aws:OriginIdentity/Subject` and
+`aws:OriginIdentity/Issuer` condition keys. This is an AWS preview feature
+([IAM guide](https://docs.aws.amazon.com/IAM/latest/UserGuide/workload-identity-agentcore.html),
+[AgentCore guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-agent-workload-identity.html)).
+
+`scripts/workload_identity/wi_demo.py` demonstrates the preview's main
+security gap. AWS documents that during the preview, the agent **also
+holds its execution role's credentials without the identity**. A bucket
+policy that only *allows* the agent's identity therefore restricts
+nothing if the role's own IAM policy already grants access.
+
+**Why a CLI script, not Terraform:** as of AWS provider 6.75.0, Terraform
+can't create workload identity templates or attach one to a Runtime.
+AWS also only lets you attach a template when a Runtime is *created*, so
+the script builds its own separate demo Runtime (`acp_lab_wi_demo`) and
+never touches the Terraform-managed one. It works whether or not the rest
+of the lab is deployed.
+
+**Prerequisites:**
+- A SPIFFE workload identity provider in IAM. The script finds it
+  automatically if there's exactly one; otherwise pass `--provider-arn`.
+  An organization-scoped provider doesn't show up in IAM's default
+  (account-scope) listing, but the script checks both scopes.
+- boto3 released on or after 2026-12-01.
+- Permissions to create IAM templates and roles, S3 buckets, and AgentCore
+  Runtimes, plus `iam:PassWorkloadIdentityTemplate`. With an
+  organization-level provider, the provider's resource policy must also
+  allow your account to associate templates under its own account-ID
+  path prefix.
+
+**Run it from the repo root:**
+
+```powershell
+python scripts/workload_identity/wi_demo.py setup --mode vulnerable   # ~5-8 minutes
+python scripts/workload_identity/wi_demo.py verify
+python scripts/workload_identity/wi_demo.py set-mode safe
+python scripts/workload_identity/wi_demo.py verify
+python scripts/workload_identity/wi_demo.py teardown
+```
+
+`setup` creates a template under your provider (from AWS's AgentCore
+Runtime template definition), an S3 bucket holding one protected object,
+an execution role whose own policy already grants read access to that
+object, and the demo Runtime with the template attached. On each
+`verify`, the demo agent (`scripts/workload_identity/agent/main.py`)
+reads the object twice: once with a client that carries its identity,
+and once with a client built *before* the AgentCore SDK import, which
+holds the plain execution-role credentials. Add `--out-file <path>` to
+`verify` to append each result as a JSON line.
+
+**Verified against a live deployment** (organization-scoped provider,
+us-east-1):
+
+| Bucket policy | With identity | Without identity |
+|---|---|---|
+| `vulnerable`: only an Allow naming the agent's identity | ALLOWED | **ALLOWED**: the finding |
+| `safe`: AWS's recommended Allow, plus Denies on the role when the identity or provider doesn't match | ALLOWED | DENIED |
+
+The `safe` result also confirms the identity really is attached and the
+SPIFFE pattern is correct. If either were wrong, the identity read would
+have been denied too.
+
+**Things to know:**
+- **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't
+  remove the demo (`down.ps1` warns if it's still deployed). Run
+  `wi_demo.py teardown`, which deletes the Runtime *before* its template.
+  Deleting a template first breaks every invocation of a Runtime that
+  uses it. What the script created is tracked in
+  `scripts/workload_identity/.wi_demo_state.json` (gitignored).
+- **AgentCore Runtimes run on ARM64.** The demo agent bundles compiled
+  dependencies (`pydantic_core`, through the AgentCore SDK), so it's built
+  from ARM64 Linux wheels. An x86_64 build failed with "Your artifact
+  contains binary files that are incompatible with Linux ARM64".
+- **Client creation order matters.** The SDK re-points boto3's default
+  session at the identity credentials. The no-identity client comes from a
+  separate `boto3.Session` created before the SDK import, which keeps the
+  credentials it already resolved (checked against the SDK 1.30.0
+  source).
+- **Propagation delays.** Right after setup or a template change, AWS
+  documents a few minutes of `AccessDeniedException` on invocation.
+  `verify` retries automatically. Separately, S3 rejects a bucket policy
+  that names a role only seconds old ("Invalid principal"), so setup
+  retries that too.
+
 ## Troubleshooting
 
 ### Agent Runtime fails with `CREATE_FAILED` / "runtime process exited unexpectedly"
