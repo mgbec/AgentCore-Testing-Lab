@@ -46,13 +46,20 @@ resource "null_resource" "vendor_runtime_agent_deps" {
   triggers = {
     requirements_hash = filemd5("${path.module}/../../lambda_src/runtime_agent/requirements.txt")
     main_py_hash      = filemd5("${path.module}/../../lambda_src/runtime_agent/main.py")
+    # Included so that changing the target platform forces a rebuild of the
+    # vendored dependencies, instead of silently keeping an old bundle.
+    wheel_platform = "manylinux2014_aarch64"
   }
 
   provisioner "local-exec" {
-    # --platform/--only-binary ensure we pull manylinux wheels even when
-    # building on Windows/macOS, since the AgentCore runtime executes on
-    # Linux. boto3/botocore are pure-Python (no compiled extensions), so
-    # this is safe without needing a Linux build host.
+    # --platform/--only-binary pull Linux wheels even when building on
+    # Windows/macOS. The platform is ARM64 (aarch64) because AgentCore
+    # Runtimes run on ARM64 by default. This used to say x86_64, which only
+    # worked because boto3/botocore are pure Python; the workload identity
+    # demo, which bundles a compiled dependency (pydantic_core), failed to
+    # create with "Your artifact contains binary files that are incompatible
+    # with Linux ARM64" when built for x86_64. Building for aarch64 keeps this
+    # correct if a compiled dependency is ever added here.
     #
     # Uses the PowerShell interpreter explicitly with each argument passed
     # separately (rather than one quoted shell string) to avoid pip
@@ -64,7 +71,7 @@ resource "null_resource" "vendor_runtime_agent_deps" {
       $req = '${replace(abspath("${path.module}/../../lambda_src/runtime_agent/requirements.txt"), "'", "''")}'
       if (Test-Path $target) { Remove-Item -Recurse -Force $target }
       New-Item -ItemType Directory -Path $target -Force | Out-Null
-      pip install --no-compile --target $target --platform manylinux2014_x86_64 --implementation cp --python-version 3.13 --only-binary=:all: -r $req
+      pip install --no-compile --target $target --platform manylinux2014_aarch64 --implementation cp --python-version 3.13 --only-binary=:all: -r $req
       if ($LASTEXITCODE -ne 0) { throw "pip install failed with exit code $LASTEXITCODE" }
       Get-ChildItem -Path $target -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
       Get-ChildItem -Path $target -Recurse -Filter '*.pyc' | Remove-Item -Force
