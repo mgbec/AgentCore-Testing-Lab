@@ -2,27 +2,32 @@
 #
 # VERSION PINNING — READ BEFORE CHANGING
 # ----------------------------------------------------------------------------
-# HashiCorp disclosed a CI/build-system security incident on 2026-12-07
-# (bulletin HCSEC-2026-64): unauthorized access to HCP Terraform and evidence
-# of malicious activity in several HashiCorp-owned repos, including Terraform
-# provider repos. HashiCorp's own guidance: pause automated/unpinned upgrades
-# of Terraform, Vault, Packer, and providers until the investigation closes.
-# Reference: https://linuxsecurity.com/features/hashicorp-breach-terraform-vault-release-security
-#            https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844
+# Every version here is an EXACT pin, backed by the committed
+# .terraform.lock.hcl. That policy started with HashiCorp's CI security
+# incident (bulletin HCSEC-2026-64, 2026-12-07) and stays in place now that
+# the incident is closed, because exact pins plus a lock file are good
+# supply-chain practice regardless:
+# https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844
 #
-# This config therefore:
-#   1. Pins the Terraform CLI to the exact version already installed and
-#      verified on this machine (1.15.5), not "latest".
-#   2. Pins the AWS provider to an EXACT version (6.73.0, released 2026-11-11)
-#      — chosen because it predates the Dec 5-7 incident window and already
-#      has full Bedrock AgentCore resource support (available since ~6.48).
-#   3. Relies on the committed .terraform.lock.hcl for checksum verification.
-#      Do NOT run `terraform init -upgrade`. Do NOT delete the lock file.
+# HCSEC-2026-64 status: CLOSED. HashiCorp's 2026-12-15 update verified all
+# published Terraform and HashiCorp-maintained provider releases as
+# authentic; the 2026-12-17 update declared the investigation complete.
 #
-# Before raising these pins:
-#   - Confirm HashiCorp has closed HCSEC-2026-64 with a clean bill of health.
-#   - Re-verify provider checksums against a second source if possible.
-#   - Re-pin to a specific new version deliberately; never float on "latest".
+# AWS provider raised 6.73.0 -> 6.75.0 on 2026-12-21, deliberately:
+#   - 6.75.0 (released 2026-12-03) is the newest published release.
+#   - `terraform init -upgrade` reported it "signed by HashiCorp".
+#   - Second-source check: every zh: hash in .terraform.lock.hcl matched
+#     releases.hashicorp.com/terraform-provider-aws/6.75.0/..._SHA256SUMS
+#     (15 platform zips + the manifest.json entry).
+# archive/random/null stay at their previous exact pins: newer releases
+# exist, but nothing in this lab needs them, and an `archive` change could
+# alter how Lambda zips are built.
+#
+# To raise any pin in future:
+#   - Pick a specific version deliberately; never float on "latest" or "~>".
+#   - Run `terraform init -upgrade`, then verify the new lock-file hashes
+#     against the provider's published SHA256SUMS before committing.
+#   - Never delete the lock file.
 # ----------------------------------------------------------------------------
 
 terraform {
@@ -31,7 +36,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "= 6.73.0"
+      version = "= 6.75.0"
     }
     archive = {
       source  = "hashicorp/archive"
@@ -47,10 +52,9 @@ terraform {
     }
   }
 
-  # Local state only — intentional. HCP Terraform (the breached SaaS control
-  # plane) is not used by this lab. State stays on disk in this directory.
-  # DO NOT add a `cloud {}` or `backend "remote"` block while HCSEC-2026-64
-  # is open. See README.md "State & backend" section.
+  # Local state only — intentional for a short-lived, single-user lab.
+  # State stays on disk in this directory. See README.md "State and
+  # backend" if you want remote state.
   backend "local" {
     path = "terraform.tfstate"
   }

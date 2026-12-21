@@ -187,10 +187,11 @@ key.
 2. **An AWS account.** This creates real (small-cost) resources in your
    account. It will not work without one.
 3. **Terraform**, a tool that builds cloud infrastructure from a text
-   description. Install **version 1.15.5 specifically** — not the newest
-   version. (There's a supply-chain security reason for this pinned
-   version explained in `README.md`; short version: install exactly what
-   the lab expects, don't grab "latest.")
+   description. Install the **exact version** listed on the
+   `required_version` line in `versions.tf`, not just the newest one.
+   Terraform will refuse to run on any other version. (The reason is
+   supply-chain safety, explained in `README.md`; short version: install
+   exactly what the lab expects, don't grab "latest.")
 4. **The AWS CLI**, logged in to your account.
 5. **Python** (3.9 or newer) installed and on your PATH, **with `pip`
    available**. `pip` normally installs automatically alongside Python,

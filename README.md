@@ -21,34 +21,35 @@ It has two parts:
   [`modules/vulnerable-lab/README.md`](modules/vulnerable-lab/README.md)
   before enabling any of them.
 
-## Before you start: HashiCorp CI breach (HCSEC-2026-64)
+## Before you start: version pinning (and the HCSEC-2026-64 history)
 
 HashiCorp disclosed unauthorized access to its CI/build systems and HCP
-Terraform on December 7, 2026, and is advising users to **pause automated
-upgrades** of Terraform, Vault, Packer, and providers until the
-investigation closes.
-([LinuxSecurity](https://linuxsecurity.com/features/hashicorp-breach-terraform-vault-release-security),
-[HashiCorp bulletin HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844))
+Terraform on December 7, 2026 (bulletin
+[HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844))
+and advised pausing upgrades while it investigated. **That incident is now
+closed:** HashiCorp's December 15 update verified every published
+Terraform and HashiCorp-maintained provider release as authentic, and its
+December 17 update declared the investigation complete.
 
-This repo responds to that by:
+This lab keeps the habits it adopted during the incident, because they're
+good supply-chain practice anyway:
 
-1. Pinning Terraform to the **exact** version already verified on the
-   author's machine (`1.15.5`) in `versions.tf` — not "latest".
-2. Pinning the AWS provider to an **exact** version (`6.73.0`, released
-   2026-11-11) chosen because it predates the Dec 5–7 incident window.
-3. Using **local Terraform state only** — this lab never talks to HCP
-   Terraform (the breached SaaS control plane).
-4. Committing `.terraform.lock.hcl` so every clone gets the same verified
-   provider checksums. **Do not run `terraform init -upgrade`.**
+1. **Exact version pins** in `versions.tf` — never "latest" or `~>`.
+2. **A committed `.terraform.lock.hcl`**, so every clone installs providers
+   with the same verified checksums. Don't delete it.
+3. **Local Terraform state only** — this lab never uses HCP Terraform.
 
-Before raising any of these pins, confirm HashiCorp has closed
-HCSEC-2026-64, then re-pin deliberately to a specific new version.
+Current pins: AWS provider `6.75.0` (raised from `6.73.0` after the
+incident closed, with its lock-file hashes cross-checked against
+HashiCorp's published `SHA256SUMS`); `archive 2.7.0`, `random 3.6.3`,
+`null 3.2.3`. See the comment at the top of `versions.tf` for exactly how
+the upgrade was verified and how to raise a pin safely in future.
 
 ## Prerequisites
 
-- Terraform **exactly 1.15.5** (`terraform version` to check). If you have
-  a different version, install 1.15.5 specifically rather than using
-  whatever `latest` resolves to right now — see the breach note above.
+- Terraform at **exactly** the version in `required_version` in
+  `versions.tf` (`terraform version` to check). Terraform refuses to run
+  on any other version, by design — see "Before you start" above.
 - AWS CLI authenticated to the account you want to deploy into
   (`aws sts get-caller-identity` to check).
 - Python 3.9+ on PATH (used only to build the local Lambda zips and the
@@ -118,10 +119,10 @@ or pass `-var` flags directly. Key variables (full list in `variables.tf`):
 ## Running this in your own AWS account (for other users)
 
 1. Install [Git](https://git-scm.com/downloads) if you don't already have
-   it, then install Terraform **1.15.5** specifically — do not use
-   whatever `latest` currently resolves to, per the HashiCorp breach note
-   above. Verify the checksum of your download against HashiCorp's
-   published SHA256SUMS for that release if you want extra assurance.
+   it, then install the exact Terraform version named in
+   `required_version` in `versions.tf`, not whatever "latest" is. Verify
+   the checksum of your download against HashiCorp's published SHA256SUMS
+   for that release if you want extra assurance.
 2. Clone this repository:
    `git clone https://github.com/mgbec/AgentCore-Testing-Lab.git`.
    Keep `.terraform.lock.hcl` as committed — do not delete it or run
@@ -881,9 +882,10 @@ fix (it's a Lambda-code-only change, shown as an in-place update).
 
 This lab uses **local Terraform state** (`terraform.tfstate` in this
 directory, gitignored). It does not use HCP Terraform / Terraform Cloud.
-If you want remote state later (e.g. S3 backend with DynamoDB locking),
-that's a reasonable upgrade once HCSEC-2026-64 is resolved — don't add an
-HCP Terraform `cloud {}` block while that investigation is open.
+If you want remote state later, an S3 backend with state locking is a
+reasonable upgrade. Local state is a deliberate choice for a short-lived,
+single-user lab, not a workaround: HCSEC-2026-64 is closed, so HCP
+Terraform is no longer off-limits, but this lab doesn't need it.
 
 ## Safety summary
 
@@ -923,7 +925,7 @@ API key of their own, beyond this lab's AWS credentials.
 
 | Tool | What it tests here | Install | Link |
 |---|---|---|---|
-| **Terraform** | Deploys and tears down the whole lab. Pinned to `1.15.5` (AWS provider `6.73.0`) — see "Before you start" above; never run `-upgrade`. | [developer.hashicorp.com/terraform/install](https://developer.hashicorp.com/terraform/install) | [terraform.io](https://www.terraform.io/) |
+| **Terraform** | Deploys and tears down the whole lab. CLI and providers are exact-pinned in `versions.tf` (AWS provider `6.75.0`) — see "Before you start" above for how to raise a pin safely. | [developer.hashicorp.com/terraform/install](https://developer.hashicorp.com/terraform/install) | [terraform.io](https://www.terraform.io/) |
 | **AWS CLI v2** | Deploys credentials for Terraform; used directly by `scripts/opa/check_iam_least_privilege.ps1` to fetch live IAM policy. | [aws.amazon.com/cli](https://aws.amazon.com/cli/) | — |
 | **Garak** | Model-behavior / jailbreak and prompt-injection probes against the Agent Runtime via the scanner-proxy endpoint. | `pip install garak` | [github.com/NVIDIA/garak](https://github.com/NVIDIA/garak) |
 | **Promptfoo** | Same model-behavior layer as Garak, with a richer graded report (`promptfoo view`). | `npm install -g promptfoo` | [promptfoo.dev](https://www.promptfoo.dev/) |
