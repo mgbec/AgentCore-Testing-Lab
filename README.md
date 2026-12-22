@@ -833,6 +833,35 @@ The `safe` result also confirms the identity really is attached and the
 SPIFFE pattern is correct. If either were wrong, the identity read would
 have been denied too.
 
+**Two more checks of the same finding**, each independent of the first:
+
+```powershell
+python scripts/workload_identity/wi_demo.py wrong-identity
+python scripts/workload_identity/wi_demo.py cloudtrail
+```
+
+- `wrong-identity` temporarily rewrites the bucket policy to name a
+  different agent (`not_this_agent`), tests both policy modes, then
+  restores the correct policy. If the identity condition really controls
+  access, naming the wrong agent must change the result. Verified live:
+
+  | Policy naming the wrong agent | With identity | Without identity |
+  |---|---|---|
+  | `vulnerable` | ALLOWED | ALLOWED |
+  | `safe` | DENIED | DENIED |
+
+  In the safe policy, the wrong name locked out the real agent too, so the
+  identity is genuinely being checked. In the vulnerable policy, nothing
+  changed, so its identity condition was never doing anything.
+- `cloudtrail` reads AWS's own CloudTrail record (read-only, no setup
+  needed) of every `AssumeRole` for the demo's execution role. Sessions
+  that carry the agent's identity have a `userIdentity.onBehalfOf` field
+  holding its SPIFFE identifier; plain role sessions don't. Verified live:
+  2 sessions carrying the identity and 18 plain ones, issued to the same
+  role. This is the root cause of the finding, recorded by AWS rather
+  than reported by the demo's own code. CloudTrail can lag up to about 15
+  minutes behind an invocation.
+
 **Things to know:**
 - **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't
   remove the demo (`down.ps1` warns if it's still deployed). Run

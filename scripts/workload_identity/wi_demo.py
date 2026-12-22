@@ -222,6 +222,25 @@ def wait_runtime(ctl, runtime_id, want="READY", timeout=900):
 # commands
 # ----------------------------------------------------------------------------
 
+def invoke_agent(c, state, attempts=10):
+    """Invoke the demo agent once and return its JSON result (both read attempts)."""
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = c["data"].invoke_agent_runtime(
+                agentRuntimeArn=state["runtime_arn"],
+                runtimeSessionId=f"wi-demo-{uuid.uuid4().hex}",
+                payload=json.dumps({"probe": True}).encode())
+            return json.loads(resp["response"].read())
+        except ClientError as e:
+            # AWS documents a few minutes of AccessDeniedException after a template
+            # is created or changed, while the change propagates.
+            if e.response["Error"]["Code"] == "AccessDeniedException" and attempt < attempts:
+                log(f"invoke denied (attempt {attempt}/{attempts}); template may still be propagating, retrying in 30s")
+                time.sleep(30)
+                continue
+            raise
+
+
 def cmd_setup(args):
     state = load_state()
     if state.get("runtime_id"):
@@ -334,23 +353,7 @@ def cmd_verify(args):
         sys.exit("No demo runtime in state. Run setup first.")
     c = clients(state["region"])
     expected = {"vulnerable": ("ALLOWED", "ALLOWED"), "safe": ("ALLOWED", "DENIED")}[state["mode"]]
-    result = None
-    for attempt in range(1, args.attempts + 1):
-        try:
-            resp = c["data"].invoke_agent_runtime(
-                agentRuntimeArn=state["runtime_arn"],
-                runtimeSessionId=f"wi-demo-{uuid.uuid4().hex}",
-                payload=json.dumps({"probe": True}).encode())
-            result = json.loads(resp["response"].read())
-            break
-        except ClientError as e:
-            # AWS documents a few minutes of AccessDeniedException after a template
-            # is created or changed, while the change propagates.
-            if e.response["Error"]["Code"] == "AccessDeniedException" and attempt < args.attempts:
-                log(f"invoke denied (attempt {attempt}/{args.attempts}); template may still be propagating, retrying in 30s")
-                time.sleep(30)
-                continue
-            raise
+    result = invoke_agent(c, state, args.attempts)
     w, wo = result["with_identity"], result["without_identity"]
     print()
     print(f"  bucket policy mode : {state['mode']}")
@@ -375,6 +378,88 @@ def cmd_verify(args):
             fh.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "mode": state["mode"],
                                  "expected": expected, "result": result}) + "\n")
         log(f"appended result to {args.out_file}")
+
+
+def cmd_wrong_identity(args):
+    """Test 2: point the bucket policy at a DIFFERENT agent's identity, in both modes.
+
+    If the identity condition really controls access, naming the wrong agent must
+    change the result. It does in the safe policy (both reads get denied). In the
+    vulnerable policy it changes nothing, which shows that policy's identity
+    condition never mattered. The correct policy is restored afterwards.
+    """
+    state = load_state()
+    if not state.get("runtime_arn"):
+        sys.exit("No demo runtime in state. Run setup first.")
+    c = clients(state["region"])
+    real = state["subject_pattern"]
+    decoy = real.replace(f"/{RUNTIME_NAME}/{RUNTIME_NAME}-*", "/not_this_agent/not_this_agent-*")
+    expected = {"vulnerable": ("ALLOWED", "ALLOWED"), "safe": ("DENIED", "DENIED")}
+    log(f"real identity pattern : {real}")
+    log(f"decoy pattern used    : {decoy}")
+    rows = []
+    try:
+        for mode in ("vulnerable", "safe"):
+            put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
+                mode, state["bucket"], state["role_arn"], decoy, state["provider_arn"]))
+            time.sleep(15)  # let the S3 policy change take effect
+            r = invoke_agent(c, state)
+            rows.append((mode, r["with_identity"]["result"], r["without_identity"]["result"]))
+    finally:
+        put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
+            state["mode"], state["bucket"], state["role_arn"], real, state["provider_arn"]))
+        log(f"restored the correct '{state['mode']}' policy")
+    print()
+    print("  policy naming the WRONG agent | with identity | without identity | expected")
+    ok = True
+    for mode, w, wo in rows:
+        exp = expected[mode]
+        ok &= (w, wo) == exp
+        print(f"  {mode:30} | {w:13} | {wo:16} | {exp[0]}/{exp[1]}")
+    print()
+    if not ok:
+        print("  UNEXPECTED: results don't match. Wait a minute and run wrong-identity again.")
+    else:
+        print("  CONFIRMED: in the safe policy, naming the wrong agent blocked the agent too, so the")
+        print("  identity condition is really being checked. In the vulnerable policy, naming the")
+        print("  wrong agent changed nothing: the identity condition never affected access.")
+
+
+def cmd_cloudtrail(args):
+    """Test 3: read AWS's own CloudTrail record of the credentials the agent received."""
+    state = load_state()
+    if not state.get("role_arn"):
+        sys.exit("No demo role in state. Run setup first.")
+    ct = boto3.client("cloudtrail", region_name=state["region"])
+    pages = ct.get_paginator("lookup_events").paginate(
+        LookupAttributes=[{"AttributeKey": "ResourceName", "AttributeValue": state["role_arn"]}],
+        PaginationConfig={"MaxItems": 500})
+    with_id, plain = [], 0
+    for page in pages:
+        for ev in page["Events"]:
+            if ev["EventName"] != "AssumeRole":
+                continue
+            rec = json.loads(ev["CloudTrailEvent"])
+            ob = (rec.get("userIdentity") or {}).get("onBehalfOf")
+            if ob:
+                with_id.append((ev["EventTime"], ob))
+            else:
+                plain += 1
+    print()
+    print(f"  AssumeRole events for {state['role_arn']}")
+    print(f"    carrying the agent's identity (userIdentity.onBehalfOf): {len(with_id)}")
+    print(f"    plain execution-role sessions (no identity):             {plain}")
+    for t, ob in with_id[:5]:
+        print(f"    {t}  subject={ob.get('subject')}")
+        print(f"      issuer={ob.get('issuer')}")
+    print()
+    if with_id and plain:
+        print("  CONFIRMED: AWS issued this agent's role BOTH kinds of credentials -- sessions that")
+        print("  carry the agent's identity and sessions that don't. That's the root cause of the")
+        print("  finding, recorded by AWS itself rather than by this demo's code.")
+    elif not with_id:
+        print("  No identity-carrying sessions found yet. CloudTrail can lag up to ~15 minutes")
+        print("  behind an invocation; run verify, wait, and try again.")
 
 
 def cmd_set_mode(args):
@@ -476,10 +561,13 @@ def main():
     v.add_argument("--out-file", help="append the result as a JSON line to this file")
     m = sub.add_parser("set-mode", help="switch the bucket policy between vulnerable and safe")
     m.add_argument("mode", choices=["vulnerable", "safe"])
+    sub.add_parser("wrong-identity", help="test 2: point the policy at a different agent and compare")
+    sub.add_parser("cloudtrail", help="test 3: show AWS's CloudTrail record of the agent's credentials")
     sub.add_parser("status", help="show what's deployed")
     sub.add_parser("teardown", help="delete everything setup created, in a safe order")
     args = p.parse_args()
     {"setup": cmd_setup, "verify": cmd_verify, "set-mode": cmd_set_mode,
+     "wrong-identity": cmd_wrong_identity, "cloudtrail": cmd_cloudtrail,
      "status": cmd_status, "teardown": cmd_teardown}[args.command](args)
 
 
