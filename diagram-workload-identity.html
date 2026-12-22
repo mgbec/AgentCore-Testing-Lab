@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Workload identity (preview): the finding and three checks</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; font-family: "Segoe UI", Arial, sans-serif; color: #1f2937; }
+  #page { width: 1500px; padding: 28px 32px 24px; }
+  h1 { font-size: 24px; color: #1a2b49; margin: 0 0 4px; }
+  .sub { font-size: 14px; color: #4b5563; margin-bottom: 18px; line-height: 1.45; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin: 0 0 10px; }
+
+  /* ---------- part 1: the finding ---------- */
+  .finding { display: grid; grid-template-columns: 300px 70px 330px 70px 1fr; align-items: center;
+             border: 1px solid #e5e7eb; border-radius: 10px; padding: 18px; background: #fafafa; }
+  .box { border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.4; }
+  .box b { font-size: 14px; }
+  .agent { background: #e8f0fe; border: 2px solid #3b6fd8; }
+  .cred { margin-top: 8px; }
+  .cred-id { background: #e7f6ec; border: 2px solid #2e9d5b; }
+  .cred-plain { background: #fff4e5; border: 2px solid #d9822b; }
+  .mono { font-family: Consolas, monospace; font-size: 11.5px; color: #374151; white-space: nowrap; }
+  .mono.wrap { white-space: normal; word-break: break-all; }
+  .legend { font-size: 12.5px; color: #4b5563; margin: 14px 0 0; }
+  .legend .pill { margin: 0 4px 0 10px; }
+  .arrow { text-align: center; font-size: 30px; color: #9ca3af; }
+  .bucket { background: #f3f4f6; border: 2px solid #6b7280; }
+  .rolepol { margin-top: 8px; background: #fff; border: 1px dashed #6b7280; padding: 7px 9px; border-radius: 6px; font-size: 12px; }
+  .rules { display: grid; grid-template-rows: 1fr 1fr; gap: 12px; }
+  .rule { border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.4; }
+  .rule-vuln { background: #fdecec; border: 2px solid #c0392b; }
+  .rule-safe { background: #e7f6ec; border: 2px solid #2e9d5b; }
+  .rule .title { font-weight: 700; font-size: 14px; margin-bottom: 3px; }
+  .outcome { margin-top: 6px; font-size: 13px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-weight: 700; font-size: 12px; }
+  .ok { background: #2e9d5b; color: #fff; }
+  .bad { background: #c0392b; color: #fff; }
+  .neutral { background: #6b7280; color: #fff; }
+
+  /* ---------- part 2: three checks ---------- */
+  .checks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-top: 22px; }
+  .check { border: 1px solid #d1d5db; border-radius: 10px; padding: 14px 16px; background: #fff; }
+  .check .num { display: inline-block; width: 26px; height: 26px; border-radius: 13px; background: #1a2b49;
+                color: #fff; text-align: center; line-height: 26px; font-weight: 700; margin-right: 8px; }
+  .check .name { font-weight: 700; font-size: 16px; }
+  .check .cmd { font-family: Consolas, monospace; font-size: 12px; background: #f3f4f6; padding: 4px 7px;
+                border-radius: 5px; display: inline-block; margin: 8px 0; }
+  .check p { font-size: 13px; line-height: 1.45; margin: 6px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
+  th { text-align: left; font-weight: 600; color: #6b7280; border-bottom: 1px solid #e5e7eb; padding: 4px 6px; }
+  td { padding: 5px 6px; border-bottom: 1px solid #f3f4f6; }
+  .proves { background: #f0f4ff; border-left: 4px solid #3b6fd8; padding: 7px 10px; font-size: 13px;
+            line-height: 1.4; border-radius: 0 6px 6px 0; margin-top: 8px; }
+  .bignum { font-size: 30px; font-weight: 700; line-height: 1; }
+  .counts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  .count { border-radius: 8px; padding: 9px 10px; font-size: 12.5px; line-height: 1.35; }
+
+  /* ---------- part 3: how they fit ---------- */
+  .fit { margin-top: 18px; display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: center;
+         font-size: 13.5px; }
+  .fit .step { background: #1a2b49; color: #fff; border-radius: 8px; padding: 10px 12px; line-height: 1.4; }
+  .fit .step b { color: #fcd34d; }
+  .fit .arrow { font-size: 24px; color: #1a2b49; }
+  .foot { margin-top: 14px; font-size: 12px; color: #6b7280; line-height: 1.45; }
+</style>
+</head>
+<body>
+<div id="page">
+
+<h1>IAM agent and workload identity (preview): the finding and the three checks that confirm it</h1>
+<div class="sub">
+  AgentCore pentest lab &middot; <span class="mono">scripts/workload_identity/wi_demo.py</span> &middot;
+  all results below verified live against the deployed demo agent (organization-scoped SPIFFE provider, us-east-1).
+</div>
+
+<!-- ======================= PART 1 ======================= -->
+<h2>The finding</h2>
+<div class="finding">
+
+  <div>
+    <div class="box agent">
+      <b>Demo agent</b><br>
+      <span class="mono">acp_lab_wi_demo</span><br>
+      runs as execution role<br><span class="mono">acp-lab-wi-demo-runtime</span>
+    </div>
+    <div class="box cred cred-id">
+      <b>Credential A: role + agent identity</b><br>
+      carries a SPIFFE name tag:
+      <div class="mono wrap">spiffe://o-nj2jt8l1ak.aws.internal/339712707840/us-east-1/bedrock-agentcore/runtime/acp_lab_wi_demo/&hellip;</div>
+    </div>
+    <div class="box cred cred-plain">
+      <b>Credential B: role only, no identity</b><br>
+      During the preview the agent <u>also</u> holds plain execution-role credentials (AWS-documented).
+    </div>
+  </div>
+
+  <div class="arrow">&rarr;</div>
+
+  <div class="box bucket">
+    <b>S3 object</b><br>
+    <span class="mono">protected/secret.txt</span>
+    <div class="rolepol">
+      <b>The role's own IAM policy already allows</b><br><span class="mono">s3:GetObject</span> on this object.
+      That's the common real-world case, and the reason an Allow in the bucket policy can't narrow access by itself.
+    </div>
+  </div>
+
+  <div class="arrow">&rarr;</div>
+
+  <div class="rules">
+    <div class="rule rule-vuln">
+      <div class="title">Vulnerable bucket policy</div>
+      Only an <b>Allow</b> for the agent's identity
+      (<span class="mono">aws:OriginIdentity/Subject</span> + <span class="mono">/Issuer</span>).
+      <div class="outcome">
+        Credential A: <span class="pill ok">ALLOWED</span> &nbsp;
+        Credential B: <span class="pill bad">ALLOWED</span> &larr; the finding
+      </div>
+    </div>
+    <div class="rule rule-safe">
+      <div class="title">Safe bucket policy (AWS's recommended pattern)</div>
+      The same Allow, <b>plus Denies on the role</b> when the identity is missing or wrong, or comes from another provider.
+      <div class="outcome">
+        Credential A: <span class="pill ok">ALLOWED</span> &nbsp;
+        Credential B: <span class="pill ok">DENIED</span> &larr; gap closed
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="legend">Colors:
+  <span class="pill ok">GREEN</span>the policy enforced what it intends (the agent gets in, nothing else does)
+  <span class="pill bad">RED</span>the policy failed to enforce it
+</div>
+
+<!-- ======================= PART 2 ======================= -->
+<div class="checks">
+
+  <div class="check">
+    <span class="num">1</span><span class="name">Direct test</span><br>
+    <span class="cmd">wi_demo.py verify</span>
+    <p>The agent reads the object twice: once with credential A, once with credential B
+       (a client created before the AgentCore SDK import).</p>
+    <table>
+      <tr><th>Bucket policy</th><th>Credential A</th><th>Credential B</th></tr>
+      <tr><td>vulnerable</td><td><span class="pill ok">ALLOWED</span></td><td><span class="pill bad">ALLOWED</span></td></tr>
+      <tr><td>safe</td><td><span class="pill ok">ALLOWED</span></td><td><span class="pill ok">DENIED</span></td></tr>
+    </table>
+    <div class="proves"><b>Shows:</b> credential B can read the object under the vulnerable policy, and the
+      safe policy stops it. <b>Limit:</b> credential B comes from the demo's own code.</div>
+  </div>
+
+  <div class="check">
+    <span class="num">2</span><span class="name">Wrong-identity test</span><br>
+    <span class="cmd">wi_demo.py wrong-identity</span>
+    <p>Temporarily rewrites the policy to name an agent that doesn't exist
+       (<span class="mono">not_this_agent</span>), tests both modes, then restores the correct policy.</p>
+    <table>
+      <tr><th>Policy naming the wrong agent</th><th>Credential A</th><th>Credential B</th></tr>
+      <tr><td>vulnerable</td><td><span class="pill bad">ALLOWED</span></td><td><span class="pill bad">ALLOWED</span></td></tr>
+      <tr><td>safe</td><td><span class="pill ok">DENIED</span></td><td><span class="pill ok">DENIED</span></td></tr>
+    </table>
+    <div class="proves"><b>Shows:</b> in the safe policy the wrong name locks out the real agent, so the identity
+      is genuinely checked. In the vulnerable policy <b>nothing changes</b>: its identity condition never mattered.</div>
+  </div>
+
+  <div class="check">
+    <span class="num">3</span><span class="name">AWS's own logs</span><br>
+    <span class="cmd">wi_demo.py cloudtrail</span>
+    <p>Read-only CloudTrail lookup of every <span class="mono">AssumeRole</span> for the demo's execution role.
+       Sessions carrying the identity have a <span class="mono">userIdentity.onBehalfOf</span> field.</p>
+    <div class="counts">
+      <div class="count cred-id"><div class="bignum">2</div>sessions <b>with</b> the agent's SPIFFE identity (credential A)</div>
+      <div class="count cred-plain"><div class="bignum">18</div>plain role sessions, <b>no</b> identity (credential B)</div>
+    </div>
+    <div class="proves"><b>Shows:</b> AWS itself issued both kinds of credentials to the same agent's role.
+      This is the root cause, recorded by AWS and independent of the demo's code.</div>
+  </div>
+
+</div>
+
+<!-- ======================= PART 3 ======================= -->
+<div class="fit">
+  <div class="step"><b>Check 3</b> proves credential B <b>exists</b>, from AWS's records.</div>
+  <div class="arrow">&rarr;</div>
+  <div class="step"><b>Check 1</b> proves credential B <b>can read</b> the object under the vulnerable policy.</div>
+  <div class="arrow">&rarr;</div>
+  <div class="step"><b>Check 2</b> proves the vulnerable policy's identity check <b>does nothing</b>, while the safe policy's check works.</div>
+</div>
+
+<div class="foot">
+  Fix: add AWS's recommended Deny statements to any resource policy that relies on an agent's identity
+  (<span class="mono">wi_demo.py set-mode safe</span> applies them in the demo).
+  CloudTrail can lag about 15 minutes behind an invocation, so the counts in check 3 grow after new runs.
+  Source: AWS docs, "Agent and workload identity for AgentCore Runtime (preview)", Preview limitations.
+</div>
+
+</div>
+</body>
+</html>

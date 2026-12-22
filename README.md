@@ -776,6 +776,12 @@ identity, using the `aws:OriginIdentity/Subject` and
 ([IAM guide](https://docs.aws.amazon.com/IAM/latest/UserGuide/workload-identity-agentcore.html),
 [AgentCore guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-agent-workload-identity.html)).
 
+![Workload identity finding and the three checks that confirm it](diagram-workload-identity.png)
+
+(Source: `diagram-workload-identity.html`. Re-render it with headless Edge
+or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1000
+--screenshot=diagram-workload-identity.png diagram-workload-identity.html`.)
+
 `scripts/workload_identity/wi_demo.py` demonstrates the preview's main
 security gap. AWS documents that during the preview, the agent **also
 holds its execution role's credentials without the identity**. A bucket
