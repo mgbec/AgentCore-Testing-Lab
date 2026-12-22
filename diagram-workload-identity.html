@@ -63,6 +63,23 @@
   .fit .step b { color: #fcd34d; }
   .fit .arrow { font-size: 24px; color: #1a2b49; }
   .foot { margin-top: 14px; font-size: 12px; color: #6b7280; line-height: 1.45; }
+
+  /* ---------- part 4: two systems named "workload identity" ---------- */
+  .systems { margin-top: 26px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px 18px; background: #fafafa; }
+  .systems .intro { font-size: 13.5px; line-height: 1.45; margin: 0 0 12px; }
+  .sysgrid { display: grid; grid-template-columns: 170px 1fr 1fr; font-size: 13px; line-height: 1.4; }
+  .sysgrid > div { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
+  .sysgrid .hdr { font-weight: 700; font-size: 14px; border-bottom: 2px solid #d1d5db; }
+  .sysgrid .lbl { font-weight: 600; color: #6b7280; }
+  .iamcol { background: #eef6ff; }
+  .accol { background: #f5f0ff; }
+  .iamcol.hdr { color: #1d4ed8; }
+  .accol.hdr { color: #6d28d9; }
+  .live { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .rt { border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; background: #fff; border: 1px solid #d1d5db; }
+  .rt .rtname { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+  .has { color: #166534; font-weight: 700; }
+  .hasnot { color: #6b7280; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -188,6 +205,61 @@
   <div class="step"><b>Check 1</b> proves credential B <b>can read</b> the object under the vulnerable policy.</div>
   <div class="arrow">&rarr;</div>
   <div class="step"><b>Check 2</b> proves the vulnerable policy's identity check <b>does nothing</b>, while the safe policy's check works.</div>
+</div>
+
+<!-- ======================= PART 4 ======================= -->
+<div class="systems">
+  <h2>Not the same thing: two AWS systems both called &ldquo;workload identity&rdquo;</h2>
+  <p class="intro">
+    The finding above is about <b>IAM agent and workload identity</b>, one IAM concept (AWS treats an agent as
+    one kind of workload). It is separate from <b>AgentCore Identity</b>, which has its own &ldquo;workload identities&rdquo;
+    for a different job. A Runtime gets one or the other, depending on whether it has an IAM template.
+  </p>
+  <div class="sysgrid">
+    <div class="hdr"></div>
+    <div class="hdr iamcol">IAM agent and workload identity (this demo)</div>
+    <div class="hdr accol">AgentCore Identity workload identity</div>
+
+    <div class="lbl">Purpose</div>
+    <div class="iamcol">Identifies the agent on its calls to <b>AWS services</b></div>
+    <div class="accol">Gets credentials for services <b>outside AWS</b>: OAuth tokens, API keys</div>
+
+    <div class="lbl">Looks like</div>
+    <div class="iamcol"><span class="mono">spiffe://o-nj2jt8l1ak.aws.internal/&hellip;/acp_lab_wi_demo/&hellip;</span></div>
+    <div class="accol"><span class="mono">&hellip;/workload-identity-directory/default/workload-identity/&lt;runtime-id&gt;</span></div>
+
+    <div class="lbl">Created by</div>
+    <div class="iamcol">IAM, from a template you attach when creating the Runtime</div>
+    <div class="accol">AgentCore, automatically, for any Runtime <b>without</b> a template</div>
+
+    <div class="lbl">Used in</div>
+    <div class="iamcol">IAM policy conditions <span class="mono">aws:OriginIdentity/Subject</span>, <span class="mono">/Issuer</span>; CloudTrail <span class="mono">onBehalfOf</span></div>
+    <div class="accol">AgentCore token vault and credential providers (workload access tokens)</div>
+
+    <div class="lbl">Where you see it</div>
+    <div class="iamcol">IAM console &rarr; agent workload identity providers (your <span class="mono">Aiengineerid</span>)</div>
+    <div class="accol"><span class="mono">aws bedrock-agentcore-control list-workload-identities</span></div>
+  </div>
+
+  <div class="live">
+    <div class="rt">
+      <div class="rtname">acp_lab_runtime &nbsp;<span style="font-weight:400;color:#6b7280">(main lab agent, no template)</span></div>
+      AgentCore Identity workload identity: <span class="has">YES</span>
+      <span class="mono">&hellip;/workload-identity/acp_lab_runtime-fPbrRs525A</span><br>
+      IAM template: <span class="hasnot">NONE</span>
+    </div>
+    <div class="rt">
+      <div class="rtname">acp_lab_wi_demo &nbsp;<span style="font-weight:400;color:#6b7280">(demo agent, IAM template attached)</span></div>
+      AgentCore Identity workload identity: <span class="hasnot">NONE</span> (AWS documents this)<br>
+      IAM template: <span class="has">YES</span>
+      <span class="mono">&hellip;:workload-identity-template/acp-lab-wi-demo</span>
+    </div>
+  </div>
+  <p class="intro" style="margin:12px 0 0">
+    Live result from <span class="mono">get-agent-runtime</span> on both deployed Runtimes. The two systems still work together:
+    an agent with an IAM template can use AgentCore Identity for OAuth tokens and API keys, but only on calls that carry its
+    IAM identity. Calls made with plain role credentials are denied.
+  </p>
 </div>
 
 <div class="foot">

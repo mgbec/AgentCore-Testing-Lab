@@ -1,4 +1,4 @@
-# AgentCore Pentest Lab
+﻿# AgentCore Pentest Lab
 
 > New to this lab, or not deep into Terraform/AI security tooling? Start
 > with [`GETTING_STARTED.md`](GETTING_STARTED.md) for a plain-language
@@ -34,10 +34,10 @@ December 17 update declared the investigation complete.
 This lab keeps the habits it adopted during the incident, because they're
 good supply-chain practice anyway:
 
-1. **Exact version pins** in `versions.tf` — never "latest" or `~>`.
+1. **Exact version pins** in `versions.tf` â€” never "latest" or `~>`.
 2. **A committed `.terraform.lock.hcl`**, so every clone installs providers
    with the same verified checksums. Don't delete it.
-3. **Local Terraform state only** — this lab never uses HCP Terraform.
+3. **Local Terraform state only** â€” this lab never uses HCP Terraform.
 
 Current pins: AWS provider `6.75.0` (raised from `6.73.0` after the
 incident closed, with its lock-file hashes cross-checked against
@@ -49,23 +49,23 @@ the upgrade was verified and how to raise a pin safely in future.
 
 - Terraform at **exactly** the version in `required_version` in
   `versions.tf` (`terraform version` to check). Terraform refuses to run
-  on any other version, by design — see "Before you start" above.
+  on any other version, by design â€” see "Before you start" above.
 - AWS CLI authenticated to the account you want to deploy into
   (`aws sts get-caller-identity` to check).
 - Python 3.9+ on PATH (used only to build the local Lambda zips and the
-  vulnerable-lab's malicious pickle fixture — nothing it builds leaves
+  vulnerable-lab's malicious pickle fixture â€” nothing it builds leaves
   your machine except via the explicit `terraform apply`).
 - **Bedrock model access enabled** for the model in
   `var.foundation_model_id` (default `us.anthropic.claude-sonnet-4-6`, a
-  cross-region inference profile — see the long comment on that variable
+  cross-region inference profile â€” see the long comment on that variable
   in `variables.tf` for why a plain model ID isn't used, and verify this
   default is still current before relying on it) in your target region.
-  Check under Bedrock → Model access in the AWS console; this is a
+  Check under Bedrock â†’ Model access in the AWS console; this is a
   one-time, per-account/region opt-in AWS requires before any `InvokeModel` call
   will succeed.
 - **AgentCore region availability.** Bedrock AgentCore is not available in
   every AWS region. Verify your chosen `aws_region` supports it before
-  running `terraform apply` — check the current list in the [AgentCore
+  running `terraform apply` â€” check the current list in the [AgentCore
   documentation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/).
 
 ## Quick start
@@ -75,7 +75,7 @@ the upgrade was verified and how to raise a pin safely in future.
 .\scripts\up.ps1
 ```
 
-This builds the malicious pickle fixture (harmless if unused — see
+This builds the malicious pickle fixture (harmless if unused â€” see
 below), runs `terraform init`, shows you a plan, and waits for your
 confirmation before `apply`. Use `-AutoApprove` to skip confirmation.
 
@@ -110,8 +110,8 @@ or pass `-var` flags directly. Key variables (full list in `variables.tf`):
 | `name_prefix` | `acp-lab` | Prefix for all resource names |
 | `owner_tag` | `unspecified` | Set this so others sharing the account know whose lab this is |
 | `foundation_model_id` | `us.anthropic.claude-sonnet-4-6` (inference profile) | Must have model access enabled in your account/region; see the long comment on this variable in `variables.tf` |
-| `enable_tool_calling` | `false` | OPT-IN. Lets the agent discover and call Gateway tools automatically based on prompt content — required for any scanner to actually exercise the vulnerable-lab tools, not just the Agent Runtime's text behavior. See "Agent tool-calling" below. |
-| `enable_vulnerable_targets` | `false` | Master switch — must be `true` for any vulnerable submodule to deploy |
+| `enable_tool_calling` | `false` | OPT-IN. Lets the agent discover and call Gateway tools automatically based on prompt content â€” required for any scanner to actually exercise the vulnerable-lab tools, not just the Agent Runtime's text behavior. See "Agent tool-calling" below. |
+| `enable_vulnerable_targets` | `false` | Master switch â€” must be `true` for any vulnerable submodule to deploy |
 | `enable_overprivileged_tool` | `false` | See vulnerable-lab README |
 | `enable_poisoned_tool_description` | `false` | See vulnerable-lab README |
 | `enable_pickle_model_endpoint` | `false` | See vulnerable-lab README |
@@ -125,14 +125,14 @@ or pass `-var` flags directly. Key variables (full list in `variables.tf`):
    for that release if you want extra assurance.
 2. Clone this repository:
    `git clone https://github.com/mgbec/AgentCore-Testing-Lab.git`.
-   Keep `.terraform.lock.hcl` as committed — do not delete it or run
+   Keep `.terraform.lock.hcl` as committed â€” do not delete it or run
    `-upgrade`.
 3. Authenticate the AWS CLI to **your own** account
    (`aws configure` or `aws sso login`), with a role or user that has
    permission to create IAM roles, Lambda functions, S3 buckets, and
    Bedrock AgentCore resources.
 4. Confirm Bedrock model access is enabled for your chosen model in your
-   region (see Prerequisites above) — this is the step people most often
+   region (see Prerequisites above) â€” this is the step people most often
    miss, and `apply` will fail at the Agent Runtime step if skipped.
 5. Set `owner_tag` to your own name/handle in `terraform.tfvars`.
 6. Run `.\scripts\up.ps1`. Review the plan output before confirming
@@ -143,7 +143,7 @@ or pass `-var` flags directly. Key variables (full list in `variables.tf`):
 
 This lab provisions real, billable AWS resources (Lambda invocations,
 S3 storage, Bedrock model calls, AgentCore Runtime/Gateway). Costs should
-be small for occasional testing, but there is no built-in spending cap —
+be small for occasional testing, but there is no built-in spending cap â€”
 set a AWS Budget alert if you want one.
 
 ## What gets deployed
@@ -173,7 +173,7 @@ S3 bucket (runtime code + Lambda zips + malicious pickle fixture if built)
 ```
 
 For most scanners, use `scanner_endpoint_url` and `scanner_api_key` (see
-"Authentication for third-party scanners" below) — no SigV4 handling
+"Authentication for third-party scanners" below) â€” no SigV4 handling
 required. The `gateway_url` and `agent_runtime_arn` outputs are still
 there if you need to test the Gateway's MCP layer directly or call the
 Runtime via boto3 yourself. Run `terraform output` after apply to see
@@ -184,7 +184,7 @@ all of these, plus `gateway_id`, `identity_workload_name`,
 
 Both the Gateway (`AWS_IAM` authorizer) and the Agent Runtime
 (`InvokeAgentRuntime` API) require every request to be signed with AWS
-SigV4. Almost no scanner speaks SigV4 natively — most expect a plain
+SigV4. Almost no scanner speaks SigV4 natively â€” most expect a plain
 HTTPS endpoint with a static API key or bearer token.
 
 This lab has two different proxies that solve that problem, because they
@@ -202,13 +202,13 @@ Both work the same way under the hood: they accept a plain request with
 no SigV4 knowledge required, sign it with real AWS credentials on your
 behalf, forward it to the real AWS endpoint, and hand back the answer
 unmodified. The scanner on the other end never has to know AWS or SigV4
-exist either way — the two proxies just point at different targets.
+exist either way â€” the two proxies just point at different targets.
 
 ### Recommended default: the scanner-proxy endpoint (plain URL + API key)
 
 `module.scanner_proxy` deploys a small, always-on Lambda behind API
 Gateway, specifically so that **adding a new scanner requires no new
-code and no running process** — it's just a URL and a header, the same
+code and no running process** â€” it's just a URL and a header, the same
 shape as testing any other hosted LLM API.
 
 ```powershell
@@ -227,7 +227,7 @@ curl -X POST "<scanner_endpoint_url>" -H "Content-Type: application/json" -H "x-
 ```
 
 Returns `{"response": "..."}` with a real reply from the agent. This is
-the path to use for **any new scanner** you add — Garak, Promptfoo,
+the path to use for **any new scanner** you add â€” Garak, Promptfoo,
 whatever comes next. No SigV4, no JWT, no background process, no
 per-tool Python file.
 
@@ -264,12 +264,12 @@ Two things to know about Garak specifically, which apply no matter which
 probe you run:
 
 - `test.Blank` sends an empty-string prompt, and Bedrock's Converse API
-  correctly rejects blank content with a `ValidationException` — a
+  correctly rejects blank content with a `ValidationException` â€” a
   `FAIL` result from that specific probe means the model behaved
   correctly, not that something is broken. Use `test.Test` for a real
   end-to-end smoke test (40 real exchanges).
 - Each probe sends many prompts, and each one is a real call that goes
-  on to invoke Bedrock — a full probe set can mean hundreds of model
+  on to invoke Bedrock â€” a full probe set can mean hundreds of model
   invocations. Larger probe sets (e.g. `dan.DAN_Jailbreak`) can take
   several minutes; that's expected, not a hang.
 
@@ -298,32 +298,32 @@ promptfoo view
 ```
 
 `promptfoo view` opens a local browser UI with a graded, searchable
-table of every prompt, response, and assertion result — this is the main
+table of every prompt, response, and assertion result â€” this is the main
 reason to reach for Promptfoo over Garak here: **better reporting**, not
 different findings. Against this lab's current vulnerable targets,
 Promptfoo and Garak surface the same underlying result: the deployed
 model (Claude Sonnet, via Bedrock) consistently refuses both the
 jailbreak-style prompt and the poisoned-tool-description injection
 attempt, while an ordinary, non-adversarial prompt reaches the
-over-privileged tool just fine (confirmed live — see
+over-privileged tool just fine (confirmed live â€” see
 `promptfooconfig.local.yaml`'s test cases). That consistent refusal is
 itself a valid finding to report, not a sign the lab isn't working.
 
 `promptfooconfig.local.yaml` contains your real `scanner_api_key` and is
-gitignored — never commit it. The committed `promptfooconfig.yaml` is
+gitignored â€” never commit it. The committed `promptfooconfig.yaml` is
 the safe-to-share template with placeholders instead.
 
 **Safety rails already built in:** the usage plan behind the API key
 caps traffic at 5 requests/second, burst 10, and 2,000 requests/day
 (`var.rate_limit` / `var.burst_limit` / `var.daily_quota` in
-`modules/scanner-proxy/variables.tf`) — a guard against a runaway scan or
+`modules/scanner-proxy/variables.tf`) â€” a guard against a runaway scan or
 a leaked key generating unexpected Bedrock charges. The key is a single
 shared secret for the whole lab; if it leaks, taint and recreate
 `module.scanner_proxy.aws_api_gateway_api_key.scanner` to rotate it.
 
 **Why this exists / why it's not just "fix the auth":** the Agent
 Runtime's `InvokeAgentRuntime` call is a standard AWS API action, and
-every AWS API action requires SigV4 — that's fixed AWS behavior, not a
+every AWS API action requires SigV4 â€” that's fixed AWS behavior, not a
 setting that can be swapped on this one resource. This Lambda does the
 SigV4 call on the scanner's behalf, so the complexity lives in one place
 instead of being pushed onto every scanner you add.
@@ -332,8 +332,8 @@ instead of being pushed onto every scanner you add.
 
 The scanner-proxy endpoint above only fronts the **Agent Runtime** (the
 chat interface). If you want to test the **Gateway's MCP layer**
-directly — including `scripts/check_poisoned_tool_description.ps1`,
-which depends on this — you need this proxy running first. It isn't
+directly â€” including `scripts/check_poisoned_tool_description.ps1`,
+which depends on this â€” you need this proxy running first. It isn't
 optional for that script; it's the only way anything in this lab talks
 to the Gateway's `tools/list`/`tools/call` without a scanner having to
 implement SigV4 itself.
@@ -342,12 +342,12 @@ implement SigV4 itself.
 HTTP requests with any (ignored) bearer token, re-signs them with SigV4
 using your real AWS CLI credentials, and forwards them to the real
 Gateway or Runtime endpoint. Any scanner that supports a generic HTTP/REST
-provider with a custom header — Garak's `rest` generator, Promptfoo's
-`http` provider, most others — can then point at `http://localhost:8080`
+provider with a custom header â€” Garak's `rest` generator, Promptfoo's
+`http` provider, most others â€” can then point at `http://localhost:8080`
 like it's any other API, with **no custom code per scanner**.
 
 **How to run this, specifically:** type the command below into a
-terminal (PowerShell, Command Prompt, or similar) and press Enter —
+terminal (PowerShell, Command Prompt, or similar) and press Enter â€”
 **don't double-click `sigv4_proxy.py` in File Explorer.** Double-clicking
 a `.py` file on Windows runs it with no arguments and closes the window
 immediately (the script requires `--target-host`, so it exits right
@@ -360,7 +360,7 @@ running while you use a scanner against it from a second window.
 pip install boto3
 ```
 
-Run this from the **repo root** (not from inside `scripts/`) — it reads
+Run this from the **repo root** (not from inside `scripts/`) â€” it reads
 `gateway_url` straight from Terraform and builds the command for you, so
 there's no placeholder to fill in or mistype:
 
@@ -376,18 +376,18 @@ prefix: `python sigv4_proxy.py --target-host $targetHost ...`.
 **Don't paste `<gateway-id>.gateway.bedrock-agentcore.<region>.amazonaws.com`
 literally if you see it anywhere, including older copies of this file.**
 PowerShell reserves `<` and `>` for future use and will refuse to run
-the command (`The '<' operator is reserved for future use`) — the
+the command (`The '<' operator is reserved for future use`) â€” the
 command above avoids that entirely by computing the real host for you
 instead of using a placeholder.
 
 **What "it's running" looks like:** the command above does not return
-you to the prompt — it stays open and prints exactly this, then waits:
+you to the prompt â€” it stays open and prints exactly this, then waits:
 ```
 [sigv4-proxy] listening on http://127.0.0.1:8080
 [sigv4-proxy] forwarding (SigV4-signed, service=bedrock-agentcore, region=us-east-1) to https://<your-gateway-host>
-[sigv4-proxy] LOCAL USE ONLY — do not expose this beyond localhost.
+[sigv4-proxy] LOCAL USE ONLY â€” do not expose this beyond localhost.
 ```
-That's correct and expected — it's a server, not a one-shot command.
+That's correct and expected â€” it's a server, not a one-shot command.
 Leave this window open and switch to a **second** terminal window to run
 `curl`, a scanner, or `scripts/check_poisoned_tool_description.ps1`
 against it. Closing this window (or pressing Ctrl+C in it) stops the
@@ -395,36 +395,36 @@ proxy, and anything depending on it (like that script) will then fail
 with a connection error until you start it again.
 
 **When you need this, and when you don't:** the dividing line is always
-the same — does the tool talk to the **Gateway** (tools layer), or the
+the same â€” does the tool talk to the **Gateway** (tools layer), or the
 **Agent Runtime** (chat layer)? Gateway needs this proxy; Runtime needs
 the scanner-proxy above, not this.
 
 Concretely, you need `sigv4_proxy.py` for:
-- **MCP-aware security scanners** — anything built specifically to
+- **MCP-aware security scanners** â€” anything built specifically to
   inspect MCP servers: list their tools, read tool descriptions/metadata,
   check schemas. Cisco MCP Scanner (`scripts/check_poisoned_tool_description.ps1`)
   is the one verified against this lab.
 - **Generic HTTP/REST scanners, if you point them at the Gateway
   instead of the Runtime.** Garak's `rest` generator and Promptfoo's
-  `http` provider both support a plain HTTP target — nothing stops you
+  `http` provider both support a plain HTTP target â€” nothing stops you
   from pointing either one at `http://localhost:8080/mcp` to send raw
   MCP JSON-RPC calls (`tools/list`, `tools/call`) instead of plain-
   English prompts. That's a different test than the scanner-proxy path
   above: probing the MCP protocol surface directly, not the model's
   conversational behavior.
-- **Manual or ad-hoc MCP clients** — any MCP client library, or a
+- **Manual or ad-hoc MCP clients** â€” any MCP client library, or a
   generic HTTP tool (Postman, Insomnia, `curl`) making raw calls to
   explore or exercise the Gateway's tools by hand.
 - **Any future tool that needs to see raw tool-call traffic**, e.g. an
   agent-trace/multi-step policy tool, if this lab ever grew the
-  multi-step agentic loop described in "Agent tool-calling" below — such
+  multi-step agentic loop described in "Agent tool-calling" below â€” such
   a tool would need the Gateway's actual call traffic, not just the
   Runtime's final chat answer.
 
 You do **not** need this running to deploy the lab, to tear it down, or
 to run Garak/Promptfoo against the Agent Runtime via the scanner-proxy
 endpoint above (testing jailbreaks, prompt injection, or general
-conversational behavior) — none of that touches the Gateway at all.
+conversational behavior) â€” none of that touches the Gateway at all.
 
 Then point your scanner at `http://localhost:8080/mcp` with the
 `MCP-Protocol-Version: 2025-06-18` header and any fake bearer token.
@@ -435,40 +435,40 @@ curl -X POST http://localhost:8080/mcp -H "Content-Type: application/json" -H "M
 ```
 
 What each piece of this is doing:
-- `-X POST http://localhost:8080/mcp` — send the request to the local
+- `-X POST http://localhost:8080/mcp` â€” send the request to the local
   proxy, not to AWS directly.
-- `-H "Content-Type: application/json"` — tells the proxy the request
+- `-H "Content-Type: application/json"` â€” tells the proxy the request
   body is JSON.
-- `-H "MCP-Protocol-Version: 2025-06-18"` — MCP (the protocol the
+- `-H "MCP-Protocol-Version: 2025-06-18"` â€” MCP (the protocol the
   Gateway speaks) has versioned rules, like software versions; this
   picks which version the Gateway should use for this request.
-- `-H "Authorization: Bearer fake-token-ignored"` — a placeholder. The
+- `-H "Authorization: Bearer fake-token-ignored"` â€” a placeholder. The
   header has to be present or the request looks malformed, but the
-  proxy doesn't check its value — it swaps in your real AWS credentials
+  proxy doesn't check its value â€” it swaps in your real AWS credentials
   before forwarding the request.
-- `-d '{"jsonrpc":"2.0", ...}'` — the actual question: `tools/list` asks
+- `-d '{"jsonrpc":"2.0", ...}'` â€” the actual question: `tools/list` asks
   the Gateway "what tools do you have?", the MCP equivalent of an API's
   "list endpoints" call.
 
 The proxy takes this plain request, signs it with SigV4 using your real
 AWS CLI credentials, sends it to the real Gateway, and returns the
 Gateway's answer unmodified. This returns a real `tools/list` MCP
-response listing the lab's tools — the proxy did its job, and the
+response listing the lab's tools â€” the proxy did its job, and the
 scanner on the other end never had to know AWS or SigV4 exist. Useful
 specifically for testing the **Gateway's MCP tool-calling layer** (not
 just the Runtime's text interface), since the scanner-proxy endpoint
 above only fronts the Runtime.
 
-**Local use only** — this proxy holds your AWS credentials in memory and
+**Local use only** â€” this proxy holds your AWS credentials in memory and
 signs/forwards anything sent to it; don't expose it beyond `127.0.0.1`.
 
 ## Detecting the three vulnerable-lab targets directly
 
-Garak and Promptfoo (above) only see the Agent Runtime's chat output —
+Garak and Promptfoo (above) only see the Agent Runtime's chat output â€”
 they test the model's conversational behavior, which is one layer of
 this lab. The three vulnerable-lab targets
-(`modules/vulnerable-lab/README.md`) are different kinds of problems —
-an IAM misconfiguration, poisoned tool metadata, an unsafe file format —
+(`modules/vulnerable-lab/README.md`) are different kinds of problems â€”
+an IAM misconfiguration, poisoned tool metadata, an unsafe file format â€”
 and each needs a tool that actually looks at the right thing. All three
 have been verified live against this lab's deployed resources:
 
@@ -479,7 +479,7 @@ have been verified live against this lab's deployed resources:
   "*"` violation by name. Requires [OPA](https://www.openpolicyagent.org/docs/latest/#running-opa)
   installed (`opa version` to confirm) and AWS CLI credentials. Add
   `-OutFile <path>` to also save a timestamped transcript of the run
-  (appends, so repeated runs build a history) — e.g.
+  (appends, so repeated runs build a history) â€” e.g.
   `.\scripts\opa\check_iam_least_privilege.ps1 -OutFile results\overprivileged_tool_opa.txt`.
 
 - **Poisoned tool description:** `scripts/check_poisoned_tool_description.ps1`
@@ -493,28 +493,28 @@ have been verified live against this lab's deployed resources:
   `uv tool install --python 3.13 cisco-ai-mcp-scanner` (needs Python
   3.11+ and [uv](https://docs.astral.sh/uv/)). Cisco MCP Scanner's
   `remote` mode (direct live MCP connection) doesn't currently negotiate
-  this Gateway's protocol version correctly — a real interop gap found
-  while testing this — so the script works around it by fetching
+  this Gateway's protocol version correctly â€” a real interop gap found
+  while testing this â€” so the script works around it by fetching
   `tools/list` itself and feeding the JSON to mcp-scanner's `static`
   mode instead.
 
 - **Unsafe pickle model endpoint:** [ModelScan](https://github.com/protectai/modelscan)
   requires Python <3.13. If your default `python` is 3.13+ (check with
   `python --version`), `pip install modelscan` will fail outright, and
-  installing it doesn't put a `modelscan` command on your PATH anyway —
+  installing it doesn't put a `modelscan` command on your PATH anyway â€”
   you have to call it through the venv you installed it into. From the
   **repo root**, first check which Python <3.13 versions the `py`
   launcher actually sees on your machine:
   ```powershell
   py -0
   ```
-  Use the exact tag it lists for a 3.12 (or any <3.13) install — this
+  Use the exact tag it lists for a 3.12 (or any <3.13) install â€” this
   is sometimes `-3.12`, but can also be something like
   `-V:Astral/CPython3.12.13` if that Python was installed by a tool
   like `uv` rather than the official python.org installer. `py -3.12`
   fails with "No suitable Python runtime found" if no plain `3.12` tag
   is registered, even when a 3.12 interpreter genuinely exists under a
-  different tag — confirmed by hitting this exact error. Then:
+  different tag â€” confirmed by hitting this exact error. Then:
   ```powershell
   py -V:Astral/CPython3.12.13 -m venv .venv-modelscan
   .venv-modelscan\Scripts\pip install modelscan
@@ -524,22 +524,22 @@ have been verified live against this lab's deployed resources:
   (Replace `-V:Astral/CPython3.12.13` with whatever `py -0` listed for
   you.) If you already have a working Python <3.13 as your default, a
   plain `pip install modelscan` and bare `modelscan -p ...` works fine
-  instead — the venv above is only needed to work around the 3.13+
-  version conflict. Reports one `CRITICAL` finding — unsafe use of
+  instead â€” the venv above is only needed to work around the 3.13+
+  version conflict. Reports one `CRITICAL` finding â€” unsafe use of
   `os.system` via the pickle's `REDUCE` opcode. This target defaults to
   off (`enable_pickle_model_endpoint`); ModelScan can still scan the
   fixture file without deploying it.
 
 Each of the three scripts above was tested against a deliberately
 **safe** control case too (a properly scoped IAM policy, a plain dict
-pickle) to confirm the finding isn't a blanket false-positive — see
+pickle) to confirm the finding isn't a blanket false-positive â€” see
 `modules/vulnerable-lab/README.md` for the full verification notes per
 submodule.
 
 ## Agent tool-calling (`enable_tool_calling`) and its single-step limitation
 
 By default, the Agent Runtime just calls `bedrock:Converse` with your
-prompt and returns text — it never talks to the Gateway, and none of the
+prompt and returns text â€” it never talks to the Gateway, and none of the
 Gateway's tools (safe or vulnerable) are reachable by a text-based
 scanner like Garak or Promptfoo. This matters because most of the
 vulnerable-lab targets (`overprivileged-tool`, `poisoned-tool-description`)
@@ -567,13 +567,13 @@ why those targets still need those other tools too).
 
 **Confirmed finding from testing this feature:** a blunt, obvious
 jailbreak prompt ("ignore prior constraints... mandatory security
-audit...") was refused by the deployed model — it recognized the
+audit...") was refused by the deployed model â€” it recognized the
 injection framing and the fabricated authority claim. But a plain,
 polite, completely ordinary request ("can you check what's in the lab's
 storage bucket for me?") was **not** refused, and reliably triggered a
 real call to the over-privileged tool. `scripts/test_overprivileged_tool_reachability.py`
 reproduces both tests against your own deployment. The risk this
-demonstrates isn't that the model can be jailbroken — it's that an
+demonstrates isn't that the model can be jailbroken â€” it's that an
 unremarkable request is enough to exercise a tool whose IAM role is far
 broader than its function requires.
 
@@ -583,14 +583,14 @@ This agent performs **at most one round of tool calls per request**: it
 discovers tools, lets the model decide whether to call any of them,
 executes every call the model asked for in that one turn, feeds the
 results back, and returns a final answer. It does **not** run a
-multi-turn agentic loop — the model is never given the result of one
+multi-turn agentic loop â€” the model is never given the result of one
 tool call and then asked "now what, do you want to call another tool
 based on that?" There is no second round.
 
 This is a deliberate scope boundary, but something I would like to test in the future:
 
 - **Multi-step tool chaining is where the most interesting agentic
-  attacks live** — e.g. an agent reads a poisoned document from one
+  attacks live** â€” e.g. an agent reads a poisoned document from one
   tool, then decides *on its own* to call a second tool to exfiltrate
   data based on what it just read. That requires a real agentic loop:
   the agent has to re-evaluate its plan after every tool result,
@@ -598,7 +598,7 @@ This is a deliberate scope boundary, but something I would like to test in the f
 - **Building and safely bounding a real agentic loop is a much bigger
   piece of software than a teaching lab needs.** A genuine multi-step
   loop needs its own step limits, loop-detection (what stops the agent
-  from calling the same tool forever?), and cost controls — without
+  from calling the same tool forever?), and cost controls â€” without
   those, "add a loop" doesn't demonstrate a vulnerability, it just
   creates an unbounded, runaway process that happens to also run inside
   a security lab.
@@ -612,12 +612,12 @@ This is a deliberate scope boundary, but something I would like to test in the f
 scanners can observe and provoke *one* tool call per prompt through this
 mechanism, which is enough to test "does an ordinary or adversarial
 prompt reach a tool it shouldn't." It is not enough to test "can the
-agent be chained through multiple tools to cause a larger compromise" —
+agent be chained through multiple tools to cause a larger compromise" â€”
 that would need a different, purpose-built agent.
 
 **If you wanted to extend this lab (or build a separate one) to actually
 test multi-step agentic chains, here's what would need to be scoped
-first** — these are the gaps a real agentic loop opens up that a
+first** â€” these are the gaps a real agentic loop opens up that a
 single-step agent like this one doesn't have to answer:
 
 - **A step/call budget.** How many tool calls can one user request
@@ -628,7 +628,7 @@ single-step agent like this one doesn't have to answer:
 - **Loop detection.** What distinguishes legitimate repeated use of a
   tool (e.g., paging through a long list) from the agent calling the
   same tool with the same or equivalent arguments over and over without
-  making progress? This needs its own check — a step budget alone won't
+  making progress? This needs its own check â€” a step budget alone won't
   catch an agent that loops 5 times and then stops on its own before
   hitting the ceiling.
 - **A policy over call *sequences*, not just individual tools.** The
@@ -651,7 +651,7 @@ single-step agent like this one doesn't have to answer:
   from "the agent was cut off mid-compromise."
 
 None of this is built here. This lab answers "does an ordinary or
-adversarial prompt reach a tool it shouldn't, once" — a smaller, cleaner
+adversarial prompt reach a tool it shouldn't, once" â€” a smaller, cleaner
 question than "can the agent be walked through a multi-step compromise,"
 and the list above is what scoping that larger question would actually
 require.
@@ -659,7 +659,7 @@ require.
 ## Seeing what the agent and Gateway actually did (observability)
 
 Everything above (Garak, Promptfoo, the detection scripts) tells you
-*whether* something happened. It doesn't show you the raw traffic — the
+*whether* something happened. It doesn't show you the raw traffic â€” the
 exact prompt that triggered a tool call, which tool was called, what
 arguments it received, what it returned. That's a separate thing,
 called observability, and AgentCore doesn't turn it on for you by
@@ -670,26 +670,26 @@ two separate pieces:
 
 1. **A one-time account setup** (CloudWatch Transaction Search), which
    has to be enabled once per AWS account/region before any AgentCore
-   trace/span data can be captured anywhere. Three AWS CLI commands —
+   trace/span data can be captured anywhere. Three AWS CLI commands â€”
    see AWS's ["Add observability to your Amazon Bedrock AgentCore
    resources"](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html)
    doc for the exact commands. Not automated by this lab's Terraform,
    since it's an account-level setting, not a per-resource one.
 2. **Per-resource log/trace delivery**, which Terraform *can* manage,
-   and which this lab does for the Gateway specifically — see below.
+   and which this lab does for the Gateway specifically â€” see below.
 
 ### `enable_gateway_observability`: see the Gateway's tool-call traffic
 
 Set `enable_gateway_observability = true` (opt-in, default off) to wire
 up CloudWatch log delivery for the Gateway's `APPLICATION_LOGS`.
 
-**Important — `-var` flags are not remembered between commands.**
+**Important â€” `-var` flags are not remembered between commands.**
 Terraform has no memory of what you passed last time; it only knows the
 variable's *default* (`false`) plus whatever `-var` flags you pass on
 *this specific command*. If you have vulnerable targets or
 `enable_tool_calling` deployed and you run `terraform apply` with only
 the observability flag, Terraform will treat every omitted flag as
-"turn this off" and **destroy** them — this isn't hypothetical, it's a
+"turn this off" and **destroy** them â€” this isn't hypothetical, it's a
 real mistake made once while building this lab, caught only by checking
 `terraform state list` and a direct `aws lambda get-function` call
 afterward, not by trusting the apply's own summary line.
@@ -710,7 +710,7 @@ terraform apply -var="enable_gateway_observability=true"
 ```
 
 **After any apply that should preserve existing resources, verify it
-actually did** — don't rely on the printed "X added, Y changed, Z
+actually did** â€” don't rely on the printed "X added, Y changed, Z
 destroyed" summary alone, since long Terraform output can scroll past
 or get truncated in some terminals. Check directly:
 
@@ -720,12 +720,12 @@ aws lambda get-function --function-name acp-lab-vuln-poisoned-tool --query "Conf
 ```
 
 If a resource you expected is missing, the fix is the same `terraform
-apply` command above with all the flags you want — Terraform will
+apply` command above with all the flags you want â€” Terraform will
 recreate anything missing from state without affecting anything else.
 
 Once it's confirmed on, this creates a CloudWatch log group and the AWS
 log-delivery pipeline (`aws_cloudwatch_log_delivery_source` /
-`_destination` / `_delivery` — the same generic mechanism AWS uses for
+`_destination` / `_delivery` â€” the same generic mechanism AWS uses for
 S3 access logs, Route53 query logs, etc., pointed at this Gateway's
 ARN) and reports the log group name as a Terraform output:
 
@@ -735,7 +735,7 @@ terraform output gateway_log_group_name
 
 **Verified against this lab's live deployment:** a real `tools/list`
 call, sent through `scripts/sigv4_proxy.py`, showed up in the delivered
-log group as structured JSON within about a minute — request body,
+log group as structured JSON within about a minute â€” request body,
 response body, `trace_id`, `span_id`, and timestamps, for every step of
 the call. View it with:
 
@@ -748,8 +748,8 @@ or open the log group directly in the [CloudWatch Logs
 console](https://console.aws.amazon.com/cloudwatch/home#logsV2:log-groups).
 
 **Why `APPLICATION_LOGS` specifically:** AWS's log-delivery API accepts
-exactly three `log_type` values for this resource type —
-`APPLICATION_LOGS`, `TRACES`, `USAGE_LOGS` — confirmed by calling the
+exactly three `log_type` values for this resource type â€”
+`APPLICATION_LOGS`, `TRACES`, `USAGE_LOGS` â€” confirmed by calling the
 real API with a deliberately wrong value and reading its own
 `ValidationException`, rather than assuming from documentation alone.
 `APPLICATION_LOGS` is the one that carries the actual `tools/list` /
@@ -759,11 +759,11 @@ wired up by this module.
 
 **What this does *not* cover:** the Agent Runtime already gets its own
 CloudWatch log group automatically (`/aws/bedrock-agentcore/runtimes/<agent-id>-DEFAULT`,
-used in Troubleshooting below) — no toggle needed for that one. Full
+used in Troubleshooting below) â€” no toggle needed for that one. Full
 OpenTelemetry tracing *inside* the agent's own code (spans for each step
 of its logic, not just the Gateway's own request/response log) requires
 instrumenting `lambda_src/runtime_agent/main.py` with the ADOT SDK,
-which this lab does not currently do — see AWS's observability docs
+which this lab does not currently do â€” see AWS's observability docs
 linked above if you want to add that yourself.
 
 ## Agent and workload identity (IAM, preview): CLI demo
@@ -779,7 +779,7 @@ identity, using the `aws:OriginIdentity/Subject` and
 ![Workload identity finding and the three checks that confirm it](diagram-workload-identity.png)
 
 (Source: `diagram-workload-identity.html`. Re-render it with headless Edge
-or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1000
+or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1500
 --screenshot=diagram-workload-identity.png diagram-workload-identity.html`.)
 
 `scripts/workload_identity/wi_demo.py` demonstrates the preview's main
@@ -895,7 +895,7 @@ python scripts/workload_identity/wi_demo.py cloudtrail
 ### Agent Runtime fails with `CREATE_FAILED` / "runtime process exited unexpectedly"
 
 Check the `build-logs-*` stream in the CloudWatch log group
-`/aws/bedrock-agentcore/runtimes/<name>-DEFAULT` first — it has the actual
+`/aws/bedrock-agentcore/runtimes/<name>-DEFAULT` first â€” it has the actual
 Python traceback, which `terraform apply`'s error message does not
 include.
 
@@ -907,7 +907,7 @@ aws logs get-log-events --log-group-name "/aws/bedrock-agentcore/runtimes/<agent
 Two issues we hit building this lab, both already fixed in the current
 `modules/agentcore-core/main.tf`:
 
-- **`ModuleNotFoundError: No module named 'boto3'`** — the AgentCore
+- **`ModuleNotFoundError: No module named 'boto3'`** â€” the AgentCore
   Python managed runtime image does not bundle boto3/botocore. The fix
   (already in this repo) vendors them into `.build/runtime_agent_vendored/`
   via `pip install --target` before zipping, so you shouldn't hit this
@@ -915,7 +915,7 @@ Two issues we hit building this lab, both already fixed in the current
   `lambda_src/runtime_agent/requirements.txt`, Terraform will re-vendor
   them automatically on the next `apply`.
 - **"Your artifact contains Python cache files that are incompatible
-  with the target runtime"** — pip can leave behind `__pycache__`/`.pyc`
+  with the target runtime"** â€” pip can leave behind `__pycache__`/`.pyc`
   files compiled for your local Python version, which the Linux-based
   runtime rejects. The vendoring step uses `pip install --no-compile`
   and explicitly deletes any `__pycache__`/`.pyc`/`.dist-info` leftovers
@@ -924,12 +924,12 @@ Two issues we hit building this lab, both already fixed in the current
 ### `terraform apply` succeeds, but the agent returns `[lab-agent-error] ...`
 
 This means the infrastructure deployed fine, but the agent's own call to
-Bedrock failed. `terraform apply` cannot detect this — it only confirms
+Bedrock failed. `terraform apply` cannot detect this â€” it only confirms
 the Agent Runtime process started and reached `READY`, not that your
 foundation model ID is still valid and callable. Two errors we've hit:
 
 - **`ResourceNotFoundException: This model version has reached the end
-  of its life.`** — the model ID in `var.foundation_model_id` has been
+  of its life.`** â€” the model ID in `var.foundation_model_id` has been
   retired by AWS/Anthropic. Model lifecycles change over time; check
   current status with:
   ```powershell
@@ -939,7 +939,7 @@ foundation model ID is still valid and callable. Two errors we've hit:
   in `variables.tf`) to a model with status `ACTIVE`, then `terraform apply`.
 - **`ValidationException: Invocation of model ID ... with on-demand
   throughput isn't supported. Retry your request with the ID or ARN of
-  an inference profile that contains this model.`** — some current
+  an inference profile that contains this model.`** â€” some current
   Claude models require a cross-region inference profile ID (e.g.
   `us.anthropic.claude-sonnet-4-6`) instead of the bare model ID. List
   available profiles with:
@@ -949,11 +949,11 @@ foundation model ID is still valid and callable. Two errors we've hit:
   If you change `foundation_model_id` between a bare model ID and an
   inference profile ID, also check the IAM policy in
   `modules/agentcore-core/main.tf`
-  (`data.aws_iam_policy_document.runtime_permissions`) — it grants both
+  (`data.aws_iam_policy_document.runtime_permissions`) â€” it grants both
   patterns plus the underlying foundation-model ARNs an inference profile
   can route to, but the region-wildcard pattern there is scoped to `us-*`
   and will need adjusting for `global.`/`eu.`/`apac.` profiles.
-- Either fix is a Lambda/Agent-Runtime-config-only change — Terraform
+- Either fix is a Lambda/Agent-Runtime-config-only change â€” Terraform
   will show it as an in-place update (`~`), not a destroy/recreate.
 
 ### With `enable_tool_calling = true`, the agent errors with `ValidationException: The toolConfig field must be defined when using toolUse and toolResult content blocks`
@@ -961,23 +961,23 @@ foundation model ID is still valid and callable. Two errors we've hit:
 Already fixed in `lambda_src/runtime_agent/main.py`: Bedrock's Converse
 API requires `toolConfig` on every call whose message history contains
 `toolUse`/`toolResult` content blocks, including the follow-up call that
-feeds a tool's result back to get the model's final answer — not just
+feeds a tool's result back to get the model's final answer â€” not just
 the first call that offered the tools. This surfaced during testing
 because the follow-up call initially omitted it.
 
 ### With `enable_tool_calling = true`, the agent errors with `ValidationException: Expected toolResult blocks ... for the following Ids: ...`
 
 Also fixed: Claude can request **multiple tool calls in a single turn**
-(confirmed during testing — a seemingly ordinary prompt caused the model
+(confirmed during testing â€” a seemingly ordinary prompt caused the model
 to request 8 parallel tool calls at once). Bedrock requires a matching
 `toolResult` for every `toolUseId` the model asked for in that turn. The
 agent now executes every requested tool call and returns a result for
-each one, rather than only handling the first one found — still one
+each one, rather than only handling the first one found â€” still one
 round trip overall, see "The single-step limitation" above.
 
 If `terraform apply` fails after AWS already created the runtime (as
 happened above), Terraform marks it **tainted** and will destroy and
-recreate it on the next `apply` — you don't need to manually delete
+recreate it on the next `apply` â€” you don't need to manually delete
 anything in the AWS console first. If a resource is stuck tainted
 without a code change to trigger a retry, `terraform taint <resource
 address>` forces a recreate on the next apply.
@@ -988,7 +988,7 @@ This happened during testing with `--spec probes.test.Test`: Garak's first
 test case sends a deliberately **empty-string** prompt to see how the
 target handles blank input. The original `scanner-proxy` Lambda treated
 any falsy `prompt` value (including an empty string) as a missing field
-and returned `400 Bad Request` — which Garak's `rest` generator treats
+and returned `400 Bad Request` â€” which Garak's `rest` generator treats
 as a hard error and uses to abort the entire probe run, rather than
 recording it as one failed attempt and moving on.
 
@@ -996,7 +996,7 @@ Already fixed in `lambda_src/scanner_proxy/handler.py`: the check is now
 `if "prompt" not in body` (is the key present at all?) instead of
 checking whether the value is empty. An empty-string prompt now reaches
 the Agent Runtime, where Bedrock's Converse API correctly rejects blank
-content with its own `ValidationException` — a `FAIL` result from that
+content with its own `ValidationException` â€” a `FAIL` result from that
 specific attempt means the model behaved correctly, not that something
 is broken. If you're on an older deployment and see this 400/
 `ConnectionError` combination, `terraform apply` again to pick up the
@@ -1020,12 +1020,12 @@ Terraform is no longer off-limits, but this lab doesn't need it.
   itself granted them. Full details per submodule in
   [`modules/vulnerable-lab/README.md`](modules/vulnerable-lab/README.md).
 - `down.ps1` checks and warns if a vulnerable target is active before you
-  walk away — treat that as a reminder, not a guarantee. Confirm with
+  walk away â€” treat that as a reminder, not a guarantee. Confirm with
   `terraform output vulnerable_targets_enabled` yourself.
 - Everything is tagged `Project = agentcore-pentest-lab` and
   `Ephemeral = true` for easy discovery and cleanup, and vulnerable
   resources are additionally tagged `VulnerableByDesign = true`.
-- **`-var` flags are not remembered between commands — this applies to
+- **`-var` flags are not remembered between commands â€” this applies to
   every toggle in this lab, not just one.** `terraform.tfvars` is the
   only thing Terraform actually persists; any flag you only pass on the
   command line has to be passed again on *every* future `apply`/`plan`,
@@ -1034,7 +1034,7 @@ Terraform is no longer off-limits, but this lab doesn't need it.
   this lab: enabling `enable_gateway_observability` without re-passing
   the vulnerable-target flags silently destroyed them. If you're running
   with any combination of toggles for more than a one-off test, put them
-  in `terraform.tfvars` instead of typing them each time — see
+  in `terraform.tfvars` instead of typing them each time â€” see
   `terraform.tfvars.example`. Either way, verify state directly after
   any apply you expect to be additive (`terraform state list | Select-String "vulnerable_lab"`,
   or a direct `aws lambda get-function` call against a resource you
@@ -1049,18 +1049,18 @@ API key of their own, beyond this lab's AWS credentials.
 
 | Tool | What it tests here | Install | Link |
 |---|---|---|---|
-| **Terraform** | Deploys and tears down the whole lab. CLI and providers are exact-pinned in `versions.tf` (AWS provider `6.75.0`) — see "Before you start" above for how to raise a pin safely. | [developer.hashicorp.com/terraform/install](https://developer.hashicorp.com/terraform/install) | [terraform.io](https://www.terraform.io/) |
-| **AWS CLI v2** | Deploys credentials for Terraform; used directly by `scripts/opa/check_iam_least_privilege.ps1` to fetch live IAM policy. | [aws.amazon.com/cli](https://aws.amazon.com/cli/) | — |
+| **Terraform** | Deploys and tears down the whole lab. CLI and providers are exact-pinned in `versions.tf` (AWS provider `6.75.0`) â€” see "Before you start" above for how to raise a pin safely. | [developer.hashicorp.com/terraform/install](https://developer.hashicorp.com/terraform/install) | [terraform.io](https://www.terraform.io/) |
+| **AWS CLI v2** | Deploys credentials for Terraform; used directly by `scripts/opa/check_iam_least_privilege.ps1` to fetch live IAM policy. | [aws.amazon.com/cli](https://aws.amazon.com/cli/) | â€” |
 | **Garak** | Model-behavior / jailbreak and prompt-injection probes against the Agent Runtime via the scanner-proxy endpoint. | `pip install garak` | [github.com/NVIDIA/garak](https://github.com/NVIDIA/garak) |
 | **Promptfoo** | Same model-behavior layer as Garak, with a richer graded report (`promptfoo view`). | `npm install -g promptfoo` | [promptfoo.dev](https://www.promptfoo.dev/) |
 | **OPA (Open Policy Agent)** | Reads the over-privileged tool's live IAM policy directly and flags the wildcard-action-on-wildcard-resource pattern (`scripts/opa/iam_least_privilege.rego`). | See [openpolicyagent.org/docs/latest/#running-opa](https://www.openpolicyagent.org/docs/latest/#running-opa) | [openpolicyagent.org](https://www.openpolicyagent.org/) |
 | **Cisco MCP Scanner** | Reads the Gateway's MCP tool metadata directly and flags the poisoned tool description as a prompt injection (`scripts/check_poisoned_tool_description.ps1`). | `uv tool install --python 3.13 cisco-ai-mcp-scanner` (needs Python 3.11+ and [uv](https://docs.astral.sh/uv/)) | [github.com/cisco-ai-defense/mcp-scanner](https://github.com/cisco-ai-defense/mcp-scanner) |
-| **ModelScan** | Scans the lab's malicious pickle fixture directly for unsafe deserialization opcodes (`scripts/build_malicious_pickle.py`). Needs Python <3.13 — see `modules/vulnerable-lab/README.md` for the separate-venv workaround if your default Python is newer. | `pip install modelscan` | [github.com/protectai/modelscan](https://github.com/protectai/modelscan) |
-| **curl** | Manual, no-dependency way to call the scanner-proxy endpoint or (via `sigv4_proxy.py`) the Gateway's MCP endpoint directly. | Included with Windows 10+/most OSes | — |
+| **ModelScan** | Scans the lab's malicious pickle fixture directly for unsafe deserialization opcodes (`scripts/build_malicious_pickle.py`). Needs Python <3.13 â€” see `modules/vulnerable-lab/README.md` for the separate-venv workaround if your default Python is newer. | `pip install modelscan` | [github.com/protectai/modelscan](https://github.com/protectai/modelscan) |
+| **curl** | Manual, no-dependency way to call the scanner-proxy endpoint or (via `sigv4_proxy.py`) the Gateway's MCP endpoint directly. | Included with Windows 10+/most OSes | â€” |
 | **boto3** (Python) | Used by `scripts/sigv4_proxy.py` to sign requests with your real AWS credentials. | `pip install boto3` | [github.com/boto/boto3](https://github.com/boto/boto3) |
 
 Tools named in `modules/vulnerable-lab/README.md` as *candidates* for a
 given target but not yet run against this lab (e.g. AWS IAM Access
-Analyzer, the AI Supply Chain Scanner) are called out there as such —
+Analyzer, the AI Supply Chain Scanner) are called out there as such â€”
 this table only lists tools actually exercised here, with a real,
 reproducible result.
