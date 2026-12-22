@@ -34,6 +34,8 @@ USAGE (from the repo root)
   python scripts/workload_identity/wi_demo.py verify
   python scripts/workload_identity/wi_demo.py set-mode safe
   python scripts/workload_identity/wi_demo.py verify
+  python scripts/workload_identity/wi_demo.py wrong-identity   # independent check 2
+  python scripts/workload_identity/wi_demo.py cloudtrail       # independent check 3
   python scripts/workload_identity/wi_demo.py teardown
 
 State (names/ARNs of what was created) is kept in
