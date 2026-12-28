@@ -846,6 +846,7 @@ from AWS's own records, but doesn't prove the finding by itself:
 ```powershell
 python scripts/workload_identity/wi_demo.py wrong-identity
 python scripts/workload_identity/wi_demo.py cloudtrail
+python scripts/workload_identity/wi_demo.py keys      # diagnostic, see below
 ```
 
 - `wrong-identity` temporarily rewrites the bucket policy to name a
@@ -883,6 +884,31 @@ python scripts/workload_identity/wi_demo.py cloudtrail
   agent held. CloudTrail can lag up to about 15 minutes behind an
   invocation.
 
+**Why two plain sessions per invocation? Unanswered.** The two records
+are identical apart from timing and their issued keys, and AWS doesn't
+document them. To find out, `wi_demo.py keys` asks the running agent for
+the access key ID behind each of its two clients and searches CloudTrail
+for them:
+
+- The "with identity" client holds credentials boto3 reports as coming
+  from `agentcore-workload-identity` (the AgentCore SDK). The "without
+  identity" client's credentials come from `iam-role` (the microVM
+  metadata service, which AWS says
+  [any code in the VM can read](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-credentials-management.html)).
+- **Neither key matched any of the invocation's three AssumeRole records**,
+  even after all three were in CloudTrail. So the agent gets its
+  credentials by a route CloudTrail doesn't record as AssumeRole, and
+  CloudTrail can't link a key the agent holds to a specific record.
+
+This leaves the purpose of the second plain session unanswered. It does
+settle two points:
+
+- The plain credentials the demo's "without identity" client uses come
+  from the metadata service, which any code in the microVM can read.
+  They're not something the demo's code invented.
+- Check 3's counts describe what AWS issued to the role. They can't be
+  read as the exact credentials the agent holds.
+
 **Things to know:**
 - **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't
   remove the demo (`down.ps1` warns if it's still deployed). Run
@@ -899,6 +925,14 @@ python scripts/workload_identity/wi_demo.py cloudtrail
   separate `boto3.Session` created before the SDK import, which keeps the
   credentials it already resolved (checked against the SDK 1.30.0
   source).
+- **Re-running setup can silently break the safe policy.** S3 stores a
+  role's unique ID (`AROA...`), not its name. After `teardown` then
+  `setup`, S3 once bound the new bucket policy to the *deleted* role's
+  ID, because the new role had the same name and was seconds old. The
+  policy then named no live role, so `verify` showed the plain
+  credentials ALLOWED in safe mode. The script now reads the stored
+  policy back after every write and re-applies it until it names the
+  current role.
 - **Propagation delays.** Right after setup or a template change, AWS
   documents a few minutes of `AccessDeniedException` on invocation.
   `verify` retries automatically. Separately, S3 rejects a bucket policy

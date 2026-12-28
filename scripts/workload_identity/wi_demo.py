@@ -186,19 +186,38 @@ def build_agent_zip():
     return zip_path, digest
 
 
-def put_bucket_policy(s3, bucket, policy):
-    """S3 rejects a policy naming a just-created role ("Invalid principal") until the
-    role propagates -- hit on this demo's first real run. Retry for up to ~2 minutes."""
-    for attempt in range(1, 13):
+def put_bucket_policy(s3, bucket, policy, iam=None, role_name=None):
+    """Set the bucket policy, and make sure S3 bound it to the CURRENT role.
+
+    Two real failures, both from re-creating the role under the same name:
+      1. S3 rejects a policy naming a seconds-old role ("Invalid principal"). Retry.
+      2. Worse, silent: S3 stores a role's unique ID (AROA...), not its name. Right after
+         teardown + setup, S3 once bound the policy to the OLD, deleted role's ID. The
+         policy then named no live role, so the safe Denies matched nothing and verify
+         reported without-identity=ALLOWED in safe mode. Passing iam + role_name makes
+         this function check the stored principal and re-apply until it's the live role.
+    """
+    want_id = iam.get_role(RoleName=role_name)["Role"]["RoleId"] if iam and role_name else None
+    for attempt in range(1, 19):
         try:
             s3.put_bucket_policy(Bucket=bucket, Policy=json.dumps(policy))
-            return
         except ClientError as e:
-            if e.response["Error"]["Code"] == "MalformedPolicy" and "principal" in str(e).lower() and attempt < 12:
+            if e.response["Error"]["Code"] == "MalformedPolicy" and "principal" in str(e).lower() and attempt < 18:
                 log("bucket policy names a role that hasn't propagated yet; retrying in 10s ...")
                 time.sleep(10)
                 continue
             raise
+        if not want_id:
+            return
+        stored = json.loads(s3.get_bucket_policy(Bucket=bucket)["Policy"])
+        principals = {json.dumps(st.get("Principal")) for st in stored["Statement"]}
+        # A principal stored as a bare AROA... ID means S3 couldn't map it to a live role.
+        stale = [p for p in principals if "AROA" in p and want_id not in p]
+        if not stale:
+            return
+        log(f"S3 bound the policy to a deleted role's ID ({stale[0]}), not the current role; re-applying in 10s ...")
+        time.sleep(10)
+    sys.exit("S3 kept binding the bucket policy to a stale role ID. Wait a few minutes and run set-mode again.")
 
 
 def wait_runtime(ctl, runtime_id, want="READY", timeout=900):
@@ -224,14 +243,14 @@ def wait_runtime(ctl, runtime_id, want="READY", timeout=900):
 # commands
 # ----------------------------------------------------------------------------
 
-def invoke_agent(c, state, attempts=10):
+def invoke_agent(c, state, attempts=10, payload=None):
     """Invoke the demo agent once and return its JSON result (both read attempts)."""
     for attempt in range(1, attempts + 1):
         try:
             resp = c["data"].invoke_agent_runtime(
                 agentRuntimeArn=state["runtime_arn"],
                 runtimeSessionId=f"wi-demo-{uuid.uuid4().hex}",
-                payload=json.dumps({"probe": True}).encode())
+                payload=json.dumps(payload or {"probe": True}).encode())
             return json.loads(resp["response"].read())
         except ClientError as e:
             # AWS documents a few minutes of AccessDeniedException after a template
@@ -305,7 +324,8 @@ def cmd_setup(args):
     state["subject_pattern"] = subject_pattern(provider, account, args.region)
     state["mode"] = args.mode
     put_bucket_policy(c["s3"], bucket,
-                      bucket_policy(args.mode, bucket, role["Arn"], state["subject_pattern"], provider["Arn"]))
+                      bucket_policy(args.mode, bucket, role["Arn"], state["subject_pattern"], provider["Arn"]),
+                      iam=c["iam"], role_name=ROLE_NAME)
     save_state(state)
     log(f"bucket policy mode: {args.mode}  (subject pattern {state['subject_pattern']})")
 
@@ -403,13 +423,15 @@ def cmd_wrong_identity(args):
     try:
         for mode in ("vulnerable", "safe"):
             put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
-                mode, state["bucket"], state["role_arn"], decoy, state["provider_arn"]))
+                mode, state["bucket"], state["role_arn"], decoy, state["provider_arn"]),
+                iam=c["iam"], role_name=state["role_name"])
             time.sleep(15)  # let the S3 policy change take effect
             r = invoke_agent(c, state)
             rows.append((mode, r["with_identity"]["result"], r["without_identity"]["result"]))
     finally:
         put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
-            state["mode"], state["bucket"], state["role_arn"], real, state["provider_arn"]))
+            state["mode"], state["bucket"], state["role_arn"], real, state["provider_arn"]),
+            iam=c["iam"], role_name=state["role_name"])
         log(f"restored the correct '{state['mode']}' policy")
     print()
     print("  policy naming the WRONG agent | with identity | without identity | expected")
@@ -502,13 +524,100 @@ def cmd_cloudtrail(args):
         print("  not have reached CloudTrail yet (lag up to ~15 minutes); wait and run it again.")
 
 
+def cmd_keys(args):
+    """Test 4: which of the credentials AWS issued is the agent actually holding?
+
+    Each invocation produces three AssumeRole records in CloudTrail (two plain, one
+    carrying the identity). This asks the running agent for the access key ID of each of
+    its two credential sets, then looks those IDs up in CloudTrail's responseElements.
+    Access key IDs of temporary credentials are not secrets.
+
+    RESULT WHEN THIS WAS FIRST RUN (2026-12-28): neither key the agent holds matched ANY
+    of the three AssumeRole records, even with all three already in CloudTrail. The agent
+    gets its credentials by a route CloudTrail doesn't log as AssumeRole:
+      - its plain credentials come from the microVM metadata service (boto3 method
+        'iam-role'), which serves a key that isn't any of the logged AssumeRole keys;
+      - its identity credentials come from the SDK's GetIAMWorkloadIdentityCredentials
+        exchange (boto3 method 'agentcore-workload-identity'), not from the logged
+        identity AssumeRole directly.
+    So CloudTrail can't link a key the agent holds to a specific AssumeRole record. Use
+    --wait 0 to just print the agent's key IDs and credential methods without polling.
+    """
+    state = load_state()
+    if not state.get("runtime_arn"):
+        sys.exit("No demo runtime in state. Run setup first.")
+    c = clients(state["region"])
+    result = invoke_agent(c, state, payload={"diagnostics": True})
+    diag = result.get("diagnostics")
+    if not diag:
+        sys.exit("The deployed agent doesn't return diagnostics. It was built before this check "
+                 "existed: run teardown, then setup, to deploy the current agent code.")
+    held = {"with identity": diag["with_identity"], "without identity": diag["without_identity"]}
+    print()
+    for label, info in held.items():
+        print(f"  agent's '{label}' client holds key {info['access_key_id']}  (boto3 method: {info['credential_method']})")
+
+    ct = boto3.client("cloudtrail", region_name=state["region"])
+    deadline = time.time() + args.wait * 60
+    found = {}
+    while True:
+        pages = ct.get_paginator("lookup_events").paginate(
+            LookupAttributes=[{"AttributeKey": "ResourceName", "AttributeValue": state["role_arn"]}],
+            PaginationConfig={"MaxItems": 500})
+        events = []
+        for page in pages:
+            for ev in page["Events"]:
+                if ev["EventName"] != "AssumeRole":
+                    continue
+                rec = json.loads(ev["CloudTrailEvent"])
+                ui = rec.get("userIdentity") or {}
+                key = ((rec.get("responseElements") or {}).get("credentials") or {}).get("accessKeyId")
+                events.append({"key": key, "time": rec.get("eventTime"), "type": ui.get("type"),
+                               "identity": bool(ui.get("onBehalfOf")),
+                               "session": (rec.get("requestParameters") or {}).get("roleSessionName")})
+        by_key = {e["key"]: e for e in events if e["key"]}
+        found = {label: by_key.get(info["access_key_id"]) for label, info in held.items()}
+        if all(found.values()) or time.time() > deadline:
+            break
+        log("CloudTrail hasn't recorded this invocation yet (it can lag up to ~15 minutes); checking again in 30s ...")
+        time.sleep(30)
+
+    print()
+    for label, ev in found.items():
+        if ev:
+            kind = "carrying the agent's identity" if ev["identity"] else "plain execution-role session"
+            print(f"  '{label}' client  ->  CloudTrail {ev['time']}  {ev['type']:11}  {kind}")
+        else:
+            print(f"  '{label}' client  ->  not found in CloudTrail within {args.wait} minutes")
+    matched = [e for e in found.values() if e]
+    if matched:
+        session = matched[0]["session"]
+        print()
+        print(f"  All AssumeRole records for session {session}:")
+        held_keys = {i["access_key_id"] for i in held.values()}
+        for e in sorted((e for e in events if e["session"] == session), key=lambda e: e["time"]):
+            who = next((lbl for lbl, i in held.items() if i["access_key_id"] == e["key"]), None)
+            kind = "identity" if e["identity"] else "plain   "
+            print(f"    {e['time']}  {e['type']:11}  {kind}  {'held by the agent as: ' + who if who else 'not held by either of the agent clients'}")
+    print()
+    if all(found.values()):
+        plain_unheld = [e for e in events if matched and e["session"] == matched[0]["session"]
+                        and not e["identity"] and e["key"] not in held_keys]
+        print("  CONFIRMED by key ID, not by assumption:")
+        print(f"    - the agent's 'with identity' client holds the identity-carrying credential: {found['with identity']['identity']}")
+        print(f"    - the agent's 'without identity' client holds a plain execution-role credential: {not found['without identity']['identity']}")
+        print(f"    - plain sessions in this invocation NOT held by either client: {len(plain_unheld)}"
+              " (held by something else in the microVM, purpose not shown by the logs)")
+
+
 def cmd_set_mode(args):
     state = load_state()
     if not state.get("bucket"):
         sys.exit("No demo bucket in state. Run setup first.")
     c = clients(state["region"])
     put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
-        args.mode, state["bucket"], state["role_arn"], state["subject_pattern"], state["provider_arn"]))
+        args.mode, state["bucket"], state["role_arn"], state["subject_pattern"], state["provider_arn"]),
+        iam=c["iam"], role_name=state["role_name"])
     state["mode"] = args.mode
     save_state(state)
     log(f"bucket policy set to '{args.mode}'. Allow a few seconds, then run verify.")
@@ -603,11 +712,14 @@ def main():
     m.add_argument("mode", choices=["vulnerable", "safe"])
     sub.add_parser("wrong-identity", help="test 2: point the policy at a different agent and compare")
     sub.add_parser("cloudtrail", help="test 3: show AWS's CloudTrail record of the agent's credentials")
+    k = sub.add_parser("keys", help="test 4: match the agent's own credential key IDs against CloudTrail")
+    k.add_argument("--wait", type=int, default=0,
+                   help="minutes to poll CloudTrail for a match (default 0: a match was never found when tested)")
     sub.add_parser("status", help="show what's deployed")
     sub.add_parser("teardown", help="delete everything setup created, in a safe order")
     args = p.parse_args()
     {"setup": cmd_setup, "verify": cmd_verify, "set-mode": cmd_set_mode,
-     "wrong-identity": cmd_wrong_identity, "cloudtrail": cmd_cloudtrail,
+     "wrong-identity": cmd_wrong_identity, "cloudtrail": cmd_cloudtrail, "keys": cmd_keys,
      "status": cmd_status, "teardown": cmd_teardown}[args.command](args)
 
 

@@ -41,9 +41,11 @@ BUCKET = os.environ["WI_DEMO_BUCKET"]
 KEY = os.environ.get("WI_DEMO_KEY", "protected/secret.txt")
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 
-# Must stay ABOVE the bedrock_agentcore import. Creating the client resolves
-# the execution role's plain credentials now; the client keeps them.
-_s3_without_identity = boto3.Session(region_name=REGION).client("s3")
+# Must stay ABOVE the bedrock_agentcore import. Resolving the credentials now
+# fixes which ones this client uses: the execution role's plain credentials.
+_session_without_identity = boto3.Session(region_name=REGION)
+_creds_without_identity = _session_without_identity.get_credentials()
+_s3_without_identity = _session_without_identity.client("s3")
 
 from bedrock_agentcore import BedrockAgentCoreApp  # noqa: E402  (order is the point)
 
@@ -59,17 +61,32 @@ def _try_read(client):
         return {"result": "DENIED" if code == "AccessDenied" else "ERROR", "error_code": code}
 
 
+def _key_info(creds):
+    """Which credentials these are. An access key ID of a temporary credential is not
+    a secret (CloudTrail logs it for every AssumeRole). wi_demo.py's `keys` command
+    matches it against CloudTrail's record of who was issued what."""
+    frozen = creds.get_frozen_credentials()
+    return {"access_key_id": frozen.access_key, "credential_method": getattr(creds, "method", None)}
+
+
 @app.entrypoint
 def handler(payload, context):
     # Created inside the handler, after the SDK import, so it uses the
     # identity-bearing credentials the SDK obtained for this request.
     s3_with_identity = boto3.client("s3", region_name=REGION)
-    return {
+    result = {
         "bucket": BUCKET,
         "key": KEY,
         "with_identity": _try_read(s3_with_identity),
         "without_identity": _try_read(_s3_without_identity),
     }
+    # Only when asked, so normal verify runs return nothing extra.
+    if isinstance(payload, dict) and payload.get("diagnostics"):
+        result["diagnostics"] = {
+            "with_identity": _key_info(boto3.Session(region_name=REGION).get_credentials()),
+            "without_identity": _key_info(_creds_without_identity),
+        }
+    return result
 
 
 if __name__ == "__main__":
