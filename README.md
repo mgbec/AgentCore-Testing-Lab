@@ -1,4 +1,4 @@
-# AgentCore Pentest Lab
+﻿# AgentCore Pentest Lab
 
 > New to this lab, or not deep into Terraform/AI security tooling? Start
 > with [`GETTING_STARTED.md`](GETTING_STARTED.md) for a plain-language
@@ -909,6 +909,44 @@ settle two points:
 - Check 3's counts describe what AWS issued to the role. They can't be
   read as the exact credentials the agent holds.
 
+**Catching it with a scanner (OPA).** The checks above prove the gap
+with live traffic. To find it without deploying anything, check the
+policy text: an Allow conditioned on `aws:OriginIdentity/Subject` with
+no matching Deny is the vulnerable shape.
+`scripts/opa/origin_identity_policy.rego` flags exactly that:
+
+```powershell
+python scripts/opa/check_origin_identity_policy.py                 # the demo's bucket
+python scripts/opa/check_origin_identity_policy.py --bucket NAME   # any bucket
+python scripts/opa/check_origin_identity_policy.py --file policy.json
+opa test scripts/opa -v                                            # 11 unit tests
+```
+
+| Finding | When it fires |
+|---|---|
+| HIGH | An identity-based Allow with no Deny on the same principal, actions and resources when the identity is missing or wrong |
+| MEDIUM | That Deny exists but names a different identity pattern than the Allow |
+| MEDIUM | The Allow matches the identity but not its provider (`aws:OriginIdentity/Issuer`) |
+| MEDIUM | No Deny blocks the principal when the identity comes from another provider |
+
+**Verified against the live demo bucket**, and each verdict matched what
+`verify` showed the agent could actually do:
+
+| Bucket policy | Checker result | Exit code | `verify`: plain credentials |
+|---|---|---|---|
+| `vulnerable` | 1 HIGH, 1 MEDIUM | 1 | ALLOWED |
+| `safe` | No findings | 0 | DENIED |
+
+The exit code makes it usable as a CI gate before a policy is deployed.
+It checks policy text only, so it can't see whether the role's own IAM
+policy grants access. It flags every Allow-only identity policy, which
+is the safe default given the demo's result. Its other limits (only
+AWS principals, glob-matched actions and resources, no
+`NotAction`/`NotResource`) are listed at the top of the Rego file.
+AWS IAM Access Analyzer probably won't flag this shape: its external
+access findings cover public and cross-account access, and this policy
+grants neither. That hasn't been tested in the lab.
+
 **Things to know:**
 - **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't
   remove the demo (`down.ps1` warns if it's still deployed). Run
@@ -1102,7 +1140,7 @@ API key of their own, beyond this lab's AWS credentials.
 | **AWS CLI v2** | Deploys credentials for Terraform; used directly by `scripts/opa/check_iam_least_privilege.ps1` to fetch live IAM policy. | [aws.amazon.com/cli](https://aws.amazon.com/cli/) | — |
 | **Garak** | Model-behavior / jailbreak and prompt-injection probes against the Agent Runtime via the scanner-proxy endpoint. | `pip install garak` | [github.com/NVIDIA/garak](https://github.com/NVIDIA/garak) |
 | **Promptfoo** | Same model-behavior layer as Garak, with a richer graded report (`promptfoo view`). | `npm install -g promptfoo` | [promptfoo.dev](https://www.promptfoo.dev/) |
-| **OPA (Open Policy Agent)** | Reads the over-privileged tool's live IAM policy directly and flags the wildcard-action-on-wildcard-resource pattern (`scripts/opa/iam_least_privilege.rego`). | See [openpolicyagent.org/docs/latest/#running-opa](https://www.openpolicyagent.org/docs/latest/#running-opa) | [openpolicyagent.org](https://www.openpolicyagent.org/) |
+| **OPA (Open Policy Agent)** | Reads the over-privileged tool's live IAM policy directly and flags the wildcard-action-on-wildcard-resource pattern (`scripts/opa/iam_least_privilege.rego`). Also flags identity-based Allows with no matching Deny in the workload identity demo's bucket policy (`scripts/opa/origin_identity_policy.rego`, with unit tests). | See [openpolicyagent.org/docs/latest/#running-opa](https://www.openpolicyagent.org/docs/latest/#running-opa) | [openpolicyagent.org](https://www.openpolicyagent.org/) |
 | **Cisco MCP Scanner** | Reads the Gateway's MCP tool metadata directly and flags the poisoned tool description as a prompt injection (`scripts/check_poisoned_tool_description.ps1`). | `uv tool install --python 3.13 cisco-ai-mcp-scanner` (needs Python 3.11+ and [uv](https://docs.astral.sh/uv/)) | [github.com/cisco-ai-defense/mcp-scanner](https://github.com/cisco-ai-defense/mcp-scanner) |
 | **ModelScan** | Scans the lab's malicious pickle fixture directly for unsafe deserialization opcodes (`scripts/build_malicious_pickle.py`). Needs Python <3.13 — see `modules/vulnerable-lab/README.md` for the separate-venv workaround if your default Python is newer. | `pip install modelscan` | [github.com/protectai/modelscan](https://github.com/protectai/modelscan) |
 | **curl** | Manual, no-dependency way to call the scanner-proxy endpoint or (via `sigv4_proxy.py`) the Gateway's MCP endpoint directly. | Included with Windows 10+/most OSes | — |
