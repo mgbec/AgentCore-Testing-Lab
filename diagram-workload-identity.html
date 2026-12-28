@@ -85,7 +85,7 @@
 <body>
 <div id="page">
 
-<h1>IAM agent and workload identity (preview): the finding and the three checks that confirm it</h1>
+<h1>IAM agent and workload identity (preview): the finding and three checks of it</h1>
 <div class="sub">
   AgentCore pentest lab &middot; <span class="mono">scripts/workload_identity/wi_demo.py</span> &middot;
   all results below verified live against the deployed demo agent (organization-scoped SPIFFE provider, us-east-1).
@@ -186,21 +186,23 @@
   <div class="check">
     <span class="num">3</span><span class="name">AWS's own logs</span><br>
     <span class="cmd">wi_demo.py cloudtrail</span>
-    <p>Read-only CloudTrail lookup of every <span class="mono">AssumeRole</span> for the demo's execution role.
-       Sessions carrying the identity have a <span class="mono">userIdentity.onBehalfOf</span> field.</p>
+    <p>Read-only CloudTrail lookup of every <span class="mono">AssumeRole</span> for the demo's execution role,
+       grouped by invocation (each run of the agent is one <span class="mono">AgentCore-MicroVM-*</span> session).
+       Identity credentials have a <span class="mono">userIdentity.onBehalfOf</span> field.</p>
     <div class="counts">
-      <div class="count cred-id"><div class="bignum">2</div>sessions <b>with</b> the agent's SPIFFE identity (credential A)</div>
-      <div class="count cred-plain"><div class="bignum">18</div>plain role sessions, <b>no</b> identity (credential B)</div>
+      <div class="count cred-id"><div class="bignum">6 of 6</div>invocations received an identity credential (credential A)</div>
+      <div class="count cred-plain"><div class="bignum">12</div>plain role sessions issued alongside them, 2 per invocation</div>
     </div>
-    <div class="proves"><b>Shows:</b> AWS itself issued both kinds of credentials to the same agent's role.
-      This is the root cause, recorded by AWS and independent of the demo's code.</div>
+    <div class="proves"><b>Shows:</b> AWS issues the identity credential on <b>every</b> invocation, with plain role
+      sessions alongside it. <b>Limit:</b> CloudTrail can't show whether the agent <i>uses</i> the plain ones; check 1 does.
+      14 setup/build sessions (no agent code running) are excluded.</div>
   </div>
 
 </div>
 
 <!-- ======================= PART 3 ======================= -->
 <div class="fit">
-  <div class="step"><b>Check 3</b> proves credential B <b>exists</b>, from AWS's records.</div>
+  <div class="step"><b>Check 3</b> shows the identity credential is issued <b>every time</b>, with plain role sessions alongside it.</div>
   <div class="arrow">&rarr;</div>
   <div class="step"><b>Check 1</b> proves credential B <b>can read</b> the object under the vulnerable policy.</div>
   <div class="arrow">&rarr;</div>

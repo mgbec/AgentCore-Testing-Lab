@@ -1,4 +1,4 @@
-# AgentCore Pentest Lab
+﻿# AgentCore Pentest Lab
 
 > New to this lab, or not deep into Terraform/AI security tooling? Start
 > with [`GETTING_STARTED.md`](GETTING_STARTED.md) for a plain-language
@@ -776,10 +776,10 @@ identity, using the `aws:OriginIdentity/Subject` and
 ([IAM guide](https://docs.aws.amazon.com/IAM/latest/UserGuide/workload-identity-agentcore.html),
 [AgentCore guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-agent-workload-identity.html)).
 
-![Workload identity finding and the three checks that confirm it](diagram-workload-identity.png)
+![Workload identity finding and three checks of it](diagram-workload-identity.png)
 
 (Source: `diagram-workload-identity.html`. Re-render it with headless Edge
-or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1500
+or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1570
 --screenshot=diagram-workload-identity.png diagram-workload-identity.html`.)
 
 `scripts/workload_identity/wi_demo.py` demonstrates the preview's main
@@ -839,7 +839,9 @@ The `safe` result also confirms the identity really is attached and the
 SPIFFE pattern is correct. If either were wrong, the identity read would
 have been denied too.
 
-**Two more checks of the same finding**, each independent of the first:
+**Two more checks, each independent of the first.** `wrong-identity`
+tests the finding again by a different route. `cloudtrail` adds context
+from AWS's own records, but doesn't prove the finding by itself:
 
 ```powershell
 python scripts/workload_identity/wi_demo.py wrong-identity
@@ -860,13 +862,26 @@ python scripts/workload_identity/wi_demo.py cloudtrail
   identity is genuinely being checked. In the vulnerable policy, nothing
   changed, so its identity condition was never doing anything.
 - `cloudtrail` reads AWS's own CloudTrail record (read-only, no setup
-  needed) of every `AssumeRole` for the demo's execution role. Sessions
-  that carry the agent's identity have a `userIdentity.onBehalfOf` field
-  holding its SPIFFE identifier; plain role sessions don't. Verified live:
-  2 sessions carrying the identity and 18 plain ones, issued to the same
-  role. This is the root cause of the finding, recorded by AWS rather
-  than reported by the demo's own code. CloudTrail can lag up to about 15
-  minutes behind an invocation.
+  needed) of every `AssumeRole` for the demo's execution role, grouped by
+  session. Each time the agent runs, AgentCore starts a microVM with a
+  session named `AgentCore-MicroVM-...`. The check counts how many of
+  those sessions got a credential carrying the agent's identity (a
+  `userIdentity.onBehalfOf` field holding its SPIFFE identifier). Verified
+  live: **6 of 6 invocation sessions received an identity credential**,
+  and each also had 2 plain execution-role sessions alongside it (12 in
+  total). A further 14 sessions (`BedrockAgentCore-*`, `snapstart-build-*`)
+  are AgentCore preparing the Runtime with no agent code running, so they
+  are counted separately and left out.
+
+  **What this does and doesn't show.** It shows AWS issues the identity
+  credential on every invocation, not just sometimes. It also shows plain
+  role sessions exist alongside it, which fits AWS's documented preview
+  limitation. It can't show whether the agent *uses* those plain
+  credentials. CloudTrail doesn't record that, so that proof is `verify`
+  (check 1). An earlier version of this check lumped the setup sessions in
+  and reported "18 plain sessions", which overstated what the running
+  agent held. CloudTrail can lag up to about 15 minutes behind an
+  invocation.
 
 **Things to know:**
 - **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't

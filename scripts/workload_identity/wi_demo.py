@@ -428,7 +428,19 @@ def cmd_wrong_identity(args):
 
 
 def cmd_cloudtrail(args):
-    """Test 3: read AWS's own CloudTrail record of the credentials the agent received."""
+    """Test 3: read AWS's own CloudTrail record of the credentials issued per invocation.
+
+    What this shows: AWS issues an identity-carrying credential on every invocation.
+    What it does NOT show: whether the agent USES the plain execution-role sessions that
+    sit alongside it. CloudTrail can't see that. `verify` (check 1) is what shows it.
+
+    Events are grouped by roleSessionName. Sessions named AgentCore-MicroVM-* are
+    invocations (one per microVM that ran the agent). Everything else
+    (BedrockAgentCore-*, snapstart-build-*) is AgentCore preparing the Runtime, with no
+    agent code running, so it's counted separately and left out of the verdict. The first
+    version of this check lumped them together and reported "18 plain sessions", which
+    overstated how many plain credentials the running agent held.
+    """
     state = load_state()
     if not state.get("role_arn"):
         sys.exit("No demo role in state. Run setup first.")
@@ -436,32 +448,58 @@ def cmd_cloudtrail(args):
     pages = ct.get_paginator("lookup_events").paginate(
         LookupAttributes=[{"AttributeKey": "ResourceName", "AttributeValue": state["role_arn"]}],
         PaginationConfig={"MaxItems": 500})
-    with_id, plain = [], 0
+    setup_sessions = 0
+    sessions = {}  # roleSessionName -> {"time", "plain", "identity", "requested_by"}
     for page in pages:
         for ev in page["Events"]:
             if ev["EventName"] != "AssumeRole":
                 continue
             rec = json.loads(ev["CloudTrailEvent"])
-            ob = (rec.get("userIdentity") or {}).get("onBehalfOf")
-            if ob:
-                with_id.append((ev["EventTime"], ob))
+            ui = rec.get("userIdentity") or {}
+            name = (rec.get("requestParameters") or {}).get("roleSessionName", "")
+            if not name.startswith("AgentCore-MicroVM-"):
+                setup_sessions += 1
+                continue
+            s = sessions.setdefault(name, {"time": ev["EventTime"], "plain": 0, "identity": None, "requested_by": None})
+            s["time"] = min(s["time"], ev["EventTime"])
+            if ui.get("onBehalfOf"):
+                s["identity"] = ui["onBehalfOf"]
+                s["requested_by"] = ui.get("type")
             else:
-                plain += 1
+                s["plain"] += 1
+    ordered = sorted(sessions.items(), key=lambda kv: kv[1]["time"])
+    with_id = [(n, s) for n, s in ordered if s["identity"]]
+    plain_total = sum(s["plain"] for _, s in ordered)
     print()
     print(f"  AssumeRole events for {state['role_arn']}")
-    print(f"    carrying the agent's identity (userIdentity.onBehalfOf): {len(with_id)}")
-    print(f"    plain execution-role sessions (no identity):             {plain}")
-    for t, ob in with_id[:5]:
-        print(f"    {t}  subject={ob.get('subject')}")
-        print(f"      issuer={ob.get('issuer')}")
+    print(f"    setup/build sessions skipped (no agent code running): {setup_sessions}")
+    print(f"    invocation sessions (AgentCore-MicroVM-*):            {len(ordered)}")
     print()
-    if with_id and plain:
-        print("  CONFIRMED: AWS issued this agent's role BOTH kinds of credentials -- sessions that")
-        print("  carry the agent's identity and sessions that don't. That's the root cause of the")
-        print("  finding, recorded by AWS itself rather than by this demo's code.")
-    elif not with_id:
-        print("  No identity-carrying sessions found yet. CloudTrail can lag up to ~15 minutes")
-        print("  behind an invocation; run verify, wait, and try again.")
+    for name, s in ordered:
+        flag = "YES" if s["identity"] else "NO "
+        print(f"    {s['time']:%Y-%m-%d %H:%M:%S}  {name:40} identity credential: {flag}   plain role sessions: {s['plain']}")
+    if with_id:
+        ob = with_id[-1][1]["identity"]
+        print()
+        print(f"    identity subject : {ob.get('subject')}")
+        print(f"    issuer           : {ob.get('issuer')}")
+        print(f"    requested by a   : {with_id[-1][1]['requested_by']} session (consistent with the SDK signing the request with its plain role credentials)")
+    print()
+    print(f"  {len(with_id)} of {len(ordered)} invocation sessions received an identity-carrying credential.")
+    print(f"  {plain_total} plain execution-role sessions were issued inside those invocations.")
+    print()
+    if not ordered:
+        print("  No invocation sessions found yet. CloudTrail can lag up to ~15 minutes behind an")
+        print("  invocation; run verify, wait, and try again.")
+    elif len(with_id) == len(ordered):
+        print("  CONFIRMED: AWS issued the agent's identity credential on every invocation. Plain")
+        print("  role sessions were issued alongside it, which fits AWS's documented preview")
+        print("  limitation that the agent also holds its execution role's credentials without the")
+        print("  identity. CloudTrail can't show whether the agent USES those plain credentials;")
+        print("  run `verify` (check 1) for that.")
+    else:
+        print("  UNEXPECTED: some invocation sessions have no identity credential. Recent sessions may")
+        print("  not have reached CloudTrail yet (lag up to ~15 minutes); wait and run it again.")
 
 
 def cmd_set_mode(args):
