@@ -1,4 +1,4 @@
-﻿# AgentCore Pentest Lab
+# AgentCore Pentest Lab
 
 > New to this lab, or not deep into Terraform/AI security tooling? Start
 > with [`GETTING_STARTED.md`](GETTING_STARTED.md) for a plain-language
