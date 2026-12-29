@@ -19,6 +19,12 @@
 #   - Second-source check: every zh: hash in .terraform.lock.hcl matched
 #     releases.hashicorp.com/terraform-provider-aws/6.75.0/..._SHA256SUMS
 #     (15 platform zips + the manifest.json entry).
+# Terraform CLI raised 1.15.5 -> 1.17.3 on 2026-12-28, deliberately:
+#   - 1.17.3 is the newest published release (installed via Chocolatey).
+#   - Second-source check: the official terraform_1.17.3_windows_amd64.zip
+#     matched releases.hashicorp.com/terraform/1.17.3/..._SHA256SUMS, and
+#     the installed terraform.exe was byte-identical to the exe in that zip.
+#     (The SHA256SUMS file's GPG signature was not checked.)
 # archive/random/null stay at their previous exact pins: newer releases
 # exist, but nothing in this lab needs them, and an `archive` change could
 # alter how Lambda zips are built.
@@ -31,7 +37,7 @@
 # ----------------------------------------------------------------------------
 
 terraform {
-  required_version = "= 1.15.5"
+  required_version = "= 1.17.3"
 
   required_providers {
     aws = {

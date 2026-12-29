@@ -39,10 +39,11 @@ good supply-chain practice anyway:
    with the same verified checksums. Don't delete it.
 3. **Local Terraform state only** — this lab never uses HCP Terraform.
 
-Current pins: AWS provider `6.75.0` (raised from `6.73.0` after the
-incident closed, with its lock-file hashes cross-checked against
-HashiCorp's published `SHA256SUMS`); `archive 2.7.0`, `random 3.6.3`,
-`null 3.2.3`. See the comment at the top of `versions.tf` for exactly how
+Current pins: Terraform CLI `1.17.3` (raised from `1.15.5`; the installed
+binary was checked against HashiCorp's published `SHA256SUMS`); AWS
+provider `6.75.0` (raised from `6.73.0` after the incident closed, with
+its lock-file hashes cross-checked against HashiCorp's published
+`SHA256SUMS`); `archive 2.7.0`, `random 3.6.3`, `null 3.2.3`. See the comment at the top of `versions.tf` for exactly how
 the upgrade was verified and how to raise a pin safely in future.
 
 ## Prerequisites
