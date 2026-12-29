@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Workload identity (preview): the finding and three checks</title>
+<title>Workload identity (preview): the finding and four checks</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; background: #fff; font-family: "Segoe UI", Arial, sans-serif; color: #1f2937; }
@@ -56,8 +56,17 @@
   .counts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
   .count { border-radius: 8px; padding: 9px 10px; font-size: 12.5px; line-height: 1.35; }
 
+  /* ---------- check 4: outside AWS (JWT-SVID) ---------- */
+  .check4 { margin-top: 16px; display: grid; grid-template-columns: 330px 1fr 430px; gap: 18px; align-items: start; }
+  .flow { display: grid; grid-template-columns: 1fr 26px 1fr 26px 1fr; align-items: center; gap: 0; margin-top: 4px; }
+  .flow .arrow { font-size: 22px; }
+  .fbox { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.4; }
+  .sts { background: #fff; border: 2px solid #6b7280; }
+  .verifier { background: #f5f0ff; border: 2px solid #6d28d9; }
+  .reqs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+
   /* ---------- part 3: how they fit ---------- */
-  .fit { margin-top: 18px; display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: center;
+  .fit { margin-top: 18px; display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr 40px 1fr; align-items: center;
          font-size: 13.5px; }
   .fit .step { background: #1a2b49; color: #fff; border-radius: 8px; padding: 10px 12px; line-height: 1.4; }
   .fit .step b { color: #fcd34d; }
@@ -85,7 +94,7 @@
 <body>
 <div id="page">
 
-<h1>IAM agent and workload identity (preview): the finding and three checks of it</h1>
+<h1>IAM agent and workload identity (preview): the finding and four checks of it</h1>
 <div class="sub">
   AgentCore pentest lab &middot; <span class="mono">scripts/workload_identity/wi_demo.py</span> &middot;
   all results below verified live against the deployed demo agent (organization-scoped SPIFFE provider, us-east-1).
@@ -200,6 +209,47 @@
 
 </div>
 
+<div class="check check4">
+
+  <div>
+    <span class="num">4</span><span class="name">Outside AWS: a SPIFFE token <span style="white-space:nowrap">(JWT-SVID)</span></span><br>
+    <span class="cmd">wi_demo.py jwt-svid</span>
+    <p>Inside AWS the identity travels inside credential A. To prove who it is to a service <b>outside</b> AWS,
+       the agent asks STS for a short-lived signed token, a JWT-SVID. No SPIRE server is involved: IAM holds the signing keys.
+       The agent asks twice, once with each credential.</p>
+  </div>
+
+  <div>
+    <div class="flow">
+      <div class="fbox agent"><b>Demo agent</b><br><span class="mono">sts:GetWebIdentityToken</span><br>audience <span class="mono wrap">https://acp-lab-wi-demo.invalid</span><br>lifetime 60 s</div>
+      <div class="arrow">&rarr;</div>
+      <div class="fbox sts"><b>STS</b><br>signs the token with the provider's private key</div>
+      <div class="arrow">&rarr;</div>
+      <div class="fbox verifier"><b>Outside verifier</b> (the lab machine)<br>checks it against the provider's public keys</div>
+    </div>
+    <div class="reqs">
+      <div class="count cred-id"><b>Credential A asks:</b> <span class="pill ok">ISSUED</span><br>
+        <span class="mono wrap">sub = spiffe://o-nj2jt8l1ak.aws.internal/339712707840/us-east-1/bedrock-agentcore/runtime/acp_lab_wi_demo/&hellip;</span></div>
+      <div class="count cred-plain"><b>Credential B asks:</b> <span class="pill ok">REFUSED</span><br>
+        <span class="mono wrap">AccessDenied: The caller's session does not carry a workload identity.</span></div>
+    </div>
+  </div>
+
+  <div>
+    <table>
+      <tr><th>Verifier check on the token</th><th>Result</th></tr>
+      <tr><td>Against the OIDC key set (APIs, MCP servers)</td><td><span class="pill ok">VALID</span></td></tr>
+      <tr><td>Against the SPIFFE bundle (service meshes)</td><td><span class="pill ok">VALID</span></td></tr>
+      <tr><td>One signature character changed</td><td><span class="pill ok">REJECTED</span></td></tr>
+      <tr><td>Real token, wrong audience</td><td><span class="pill ok">REJECTED</span></td></tr>
+    </table>
+    <div class="proves"><b>Shows:</b> outside AWS, credential B <b>can't</b> pass as the agent. The identity is enforced
+      wherever something asks for the token, and is optional everywhere else unless a Deny requires it.
+      <b>Not tested:</b> X.509-SVIDs (no X.509 signer) and SPIRE federation.</div>
+  </div>
+
+</div>
+
 <!-- ======================= PART 3 ======================= -->
 <div class="fit">
   <div class="step"><b>Check 3</b> shows the identity credential is issued <b>every time</b>, with plain role sessions alongside it.</div>
@@ -207,6 +257,8 @@
   <div class="step"><b>Check 1</b> proves credential B <b>can read</b> the object under the vulnerable policy.</div>
   <div class="arrow">&rarr;</div>
   <div class="step"><b>Check 2</b> proves the vulnerable policy's identity check <b>does nothing</b>, while the safe policy's check works.</div>
+  <div class="arrow">&rarr;</div>
+  <div class="step"><b>Check 4</b> shows the gap is <b>inside AWS only</b>: outside it, credential B can't get the agent's token.</div>
 </div>
 
 <!-- ======================= PART 4 ======================= -->

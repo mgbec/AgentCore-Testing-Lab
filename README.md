@@ -777,10 +777,10 @@ identity, using the `aws:OriginIdentity/Subject` and
 ([IAM guide](https://docs.aws.amazon.com/IAM/latest/UserGuide/workload-identity-agentcore.html),
 [AgentCore guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-agent-workload-identity.html)).
 
-![Workload identity finding and three checks of it](diagram-workload-identity.png)
+![Workload identity finding and four checks of it](diagram-workload-identity.png)
 
 (Source: `diagram-workload-identity.html`. Re-render it with headless Edge
-or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1570
+or Chrome after editing, e.g. `msedge --headless=new --window-size=1500,1860
 --screenshot=diagram-workload-identity.png diagram-workload-identity.html`.)
 
 `scripts/workload_identity/wi_demo.py` demonstrates the preview's main
