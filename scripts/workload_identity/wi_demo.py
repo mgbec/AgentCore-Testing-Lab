@@ -36,11 +36,14 @@ USAGE (from the repo root)
   python scripts/workload_identity/wi_demo.py verify
   python scripts/workload_identity/wi_demo.py wrong-identity   # independent check 2
   python scripts/workload_identity/wi_demo.py cloudtrail       # independent check 3
+  python scripts/workload_identity/wi_demo.py keys             # diagnostic: where each credential comes from
+  python scripts/workload_identity/wi_demo.py jwt-svid         # SPIFFE side: get and verify a JWT-SVID
   python scripts/workload_identity/wi_demo.py teardown
 
 State (names/ARNs of what was created) is kept in
 scripts/workload_identity/.wi_demo_state.json (gitignored) so teardown knows
-what to delete. Requires boto3 released on or after 2026-12-01.
+what to delete. Requires boto3 released on or after 2026-12-01. The jwt-svid
+check also needs PyJWT with crypto support: pip install "pyjwt[crypto]".
 """
 
 import argparse
@@ -69,6 +72,9 @@ RUNTIME_NAME = "acp_lab_wi_demo"  # runtime names can't contain hyphens
 ROLE_NAME = "acp-lab-wi-demo-runtime"
 TEMPLATE_NAME = "acp-lab-wi-demo"
 PROTECTED_KEY = "protected/secret.txt"
+# Audience for the jwt-svid check. ".invalid" is reserved and never resolves, so a
+# token issued for it can't be replayed to any real service.
+JWT_AUDIENCE = "https://acp-lab-wi-demo.invalid"
 DEFINITION_PREFIX = "arn:aws:iam::aws:workload-identity-template-definition/bedrock-agentcore.amazonaws.com/"
 TAGS = {"Project": "agentcore-pentest-lab", "WorkloadIdentityDemo": "true", "Ephemeral": "true"}
 
@@ -317,7 +323,13 @@ def cmd_setup(args):
              "Resource": f"arn:aws:s3:::{bucket}/protected/*"},
             {"Sid": "WriteOwnLogs", "Effect": "Allow",
              "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
-             "Resource": f"arn:aws:logs:{args.region}:{account}:log-group:/aws/bedrock-agentcore/*"}]}))
+             "Resource": f"arn:aws:logs:{args.region}:{account}:log-group:/aws/bedrock-agentcore/*"},
+            # For the jwt-svid check only: a JWT-SVID for the lab-only audience and
+            # nothing else. Pattern from AWS's AgentCore workload identity docs.
+            {"Sid": "GetJwtSvidForDemoAudience", "Effect": "Allow",
+             "Action": "sts:GetWebIdentityToken", "Resource": "*",
+             "Condition": {"ForAllValues:StringEquals": {"sts:IdentityTokenAudience": [JWT_AUDIENCE]},
+                           "Null": {"sts:IdentityTokenAudience": "false"}}}]}))
     log(f"role: {role['Arn']}")
 
     # 4. Bucket policy for the chosen mode.
@@ -610,6 +622,112 @@ def cmd_keys(args):
               " (held by something else in the microVM, purpose not shown by the logs)")
 
 
+def cmd_jwt_svid(args):
+    """Test 5: the SPIFFE side. Get a JWT-SVID from the agent and verify it like an outside service.
+
+    Inside AWS, the agent's identity rides on an IAM role session. Outside AWS, it proves
+    the same identity with a JWT-SVID, signed with the provider's IAM-managed key. This
+    asks the agent to request one with each of its two credential sets, then verifies the
+    token here the way a relying party would: against the provider's OIDC JWKS, and
+    separately against its SPIFFE bundle. Two negative controls (tampered signature,
+    wrong audience) prove the verification can actually fail. The token is never
+    printed or saved; only its claims are shown.
+    """
+    try:
+        import jwt  # PyJWT
+    except ImportError:
+        sys.exit("This check needs PyJWT with crypto support: pip install \"pyjwt[crypto]\"")
+    import fnmatch
+    import urllib.request
+
+    state = load_state()
+    if not state.get("runtime_arn"):
+        sys.exit("No demo runtime in state. Run setup first.")
+    c = clients(state["region"])
+    result = invoke_agent(c, state, payload={"jwt_svid": {"audience": JWT_AUDIENCE}})
+    if "result" not in result.get("with_identity", {}):
+        sys.exit("The deployed agent doesn't support this check. It was built before it existed: "
+                 "run teardown, then setup, to deploy the current agent code.")
+    w, wo = result["with_identity"], result["without_identity"]
+    print()
+    print(f"  JWT-SVID request, identity-carrying credentials : {w['result']}")
+    print(f"  JWT-SVID request, plain role credentials        : {wo['result']}"
+          + (f"  ({wo.get('error_code')}: {wo.get('message')})" if wo["result"] != "ISSUED" else ""))
+    if w["result"] != "ISSUED":
+        print(f"\n  The identity request failed: {w.get('error_code')}: {w.get('message')}")
+        if w.get("error_code") == "AccessDenied":
+            print("  If setup ran before this check existed, the role lacks sts:GetWebIdentityToken:")
+            print("  run teardown, then setup.")
+        sys.exit(1)
+    token = w["token"]
+
+    def get_json(url):
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            return json.loads(resp.read())
+
+    signers = c["iam"].get_workload_identity_provider(
+        WorkloadIdentityProviderArn=state["provider_arn"])["OutboundSigners"]
+    issuer = signers["OidcIssuerUri"]
+    kid = jwt.get_unverified_header(token).get("kid")
+    discovery = get_json(issuer.rstrip("/") + "/.well-known/openid-configuration")
+    routes = {
+        "OIDC JWKS (what an API or MCP server uses)": get_json(discovery["jwks_uri"]),
+        "SPIFFE bundle (what a SPIFFE-aware mesh uses)": get_json(signers["BundleEndpointUrl"]),
+    }
+
+    def verify(tok, jwks, audience):
+        key = next(k for k in jwt.PyJWKSet.from_dict(jwks).keys if k.key_id == kid)
+        return jwt.decode(tok, key.key, algorithms=["RS256"], audience=audience, issuer=issuer,
+                          leeway=30, options={"require": ["sub", "aud", "iss", "iat", "exp", "jti"]})
+
+    print()
+    claims = None
+    for name, jwks in routes.items():
+        try:
+            claims = verify(token, jwks, JWT_AUDIENCE)
+            print(f"  verified via {name}: signature, issuer, audience, expiry all valid")
+        except Exception as e:  # noqa: BLE001 - report any verification failure
+            print(f"  FAILED via {name}: {type(e).__name__}: {e}")
+            claims = None
+            break
+
+    header, payload_b64, sig = token.split(".")
+    i = len(sig) // 2
+    tampered = ".".join([header, payload_b64, sig[:i] + ("A" if sig[i] != "A" else "B") + sig[i + 1:]])
+    controls = []
+    for label, tok, aud in [("tampered signature", tampered, JWT_AUDIENCE),
+                            ("wrong audience", token, "https://some-other-service.invalid")]:
+        try:
+            verify(tok, routes["OIDC JWKS (what an API or MCP server uses)"], aud)
+            controls.append((label, "ACCEPTED", "-"))
+        except Exception as e:  # noqa: BLE001
+            controls.append((label, "REJECTED", type(e).__name__))
+    print()
+    for label, outcome, why in controls:
+        print(f"  negative control, {label:18}: {outcome}  {why}")
+
+    if claims:
+        sub_ok = fnmatch.fnmatchcase(claims["sub"], state["subject_pattern"])
+        print()
+        print(f"  sub : {claims['sub']}")
+        print(f"        matches the agent's identity pattern: {sub_ok}")
+        print(f"  iss : {claims['iss']}")
+        print(f"  aud : {claims['aud']}")
+        print(f"  life: {claims['exp'] - claims['iat']} seconds   jti: {claims['jti']}")
+        print(f"  claims present: {sorted(claims)}")
+    print()
+    ok = (claims is not None and sub_ok and wo["result"] != "ISSUED"
+          and all(outcome == "REJECTED" for _, outcome, _ in controls))
+    if ok:
+        print("  CONFIRMED: the agent proved its SPIFFE identity to an outside verifier. The token")
+        print("  verified against both the OIDC JWKS and the SPIFFE bundle, its subject is the agent's")
+        print("  identity, and the verifier rejected a tampered token and a wrong audience. The plain")
+        print("  role credentials could not get a JWT-SVID at all: outside AWS, they can't pass as")
+        print("  the agent. Inside AWS, as verify showed, they can still read what the role allows.")
+    else:
+        print("  UNEXPECTED: one of the results above isn't what this check expects.")
+
+
 def cmd_set_mode(args):
     state = load_state()
     if not state.get("bucket"):
@@ -712,6 +830,7 @@ def main():
     m.add_argument("mode", choices=["vulnerable", "safe"])
     sub.add_parser("wrong-identity", help="test 2: point the policy at a different agent and compare")
     sub.add_parser("cloudtrail", help="test 3: show AWS's CloudTrail record of the agent's credentials")
+    sub.add_parser("jwt-svid", help="test 5: get a JWT-SVID from the agent and verify it like an outside service")
     k = sub.add_parser("keys", help="test 4: match the agent's own credential key IDs against CloudTrail")
     k.add_argument("--wait", type=int, default=0,
                    help="minutes to poll CloudTrail for a match (default 0: a match was never found when tested)")
@@ -720,6 +839,7 @@ def main():
     args = p.parse_args()
     {"setup": cmd_setup, "verify": cmd_verify, "set-mode": cmd_set_mode,
      "wrong-identity": cmd_wrong_identity, "cloudtrail": cmd_cloudtrail, "keys": cmd_keys,
+     "jwt-svid": cmd_jwt_svid,
      "status": cmd_status, "teardown": cmd_teardown}[args.command](args)
 
 

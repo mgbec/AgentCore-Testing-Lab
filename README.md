@@ -947,6 +947,78 @@ AWS IAM Access Analyzer probably won't flag this shape: its external
 access findings cover public and cross-account access, and this policy
 grants neither. That hasn't been tested in the lab.
 
+### The SPIFFE side: what runs behind the identity, and the `jwt-svid` check
+
+**Is there a SPIFFE server or SPIRE to run? No.** In a self-hosted
+SPIFFE setup, you run a SPIRE server (which signs identities), a SPIRE
+agent on each node, and you write a registration entry for each workload.
+The workload then fetches its identity document (an SVID) from a local
+Workload API socket. In AWS's version, IAM does all of that for you:
+
+| Self-hosted SPIFFE (SPIRE) | AWS IAM workload identity |
+|---|---|
+| SPIRE server and its signing keys | The workload identity provider. IAM holds the signing keys |
+| Trust domain you choose | Fixed by AWS. For an organization provider: `<org-id>.aws.internal` |
+| Registration entry per workload | A template, created from an AWS template definition |
+| Node and workload attestation by the SPIRE agent | The template's attestation rules, checked by AWS against the Runtime the template is attached to |
+| Workload API socket inside the workload | None in AgentCore. The SDK gets the identity through AWS APIs |
+| SVID used for every call | Inside AWS: an IAM role session that carries the identity. Outside AWS: a JWT-SVID on request |
+
+So inside AWS, the agent never shows an SVID. Its identity travels as
+part of an IAM role session (the `aws:OriginIdentity/*` condition keys
+read it). An SVID only appears when the agent needs to prove who it is
+to something outside AWS. It asks STS for a short-lived **JWT-SVID**
+(`sts:GetWebIdentityToken`), and the outside service checks the
+signature against the provider's public keys.
+
+**The `jwt-svid` check** tests that outside path. It needs PyJWT
+(`pip install "pyjwt[crypto]"`), and a demo set up after this check was
+added, because setup grants the role `sts:GetWebIdentityToken` for one
+audience only (`https://acp-lab-wi-demo.invalid`). If your demo is older,
+run `teardown` and then `setup`.
+
+```powershell
+python scripts/workload_identity/wi_demo.py jwt-svid
+```
+
+The agent requests a 60-second JWT-SVID twice, once with each of its two
+clients. Your machine then checks the token the way an outside service
+would: once against the provider's OIDC key set (what an API or MCP
+server would use) and once against its SPIFFE bundle (what a
+SPIFFE-aware service mesh would use). Two negative controls make sure
+the check can fail: a token with one changed signature character, and
+the real token checked for the wrong audience. The token itself is
+never printed or saved, only its claims.
+
+**Verified live:**
+
+| Step | Result |
+|---|---|
+| Token request with the identity-carrying client | ISSUED |
+| Token request with the plain role client | REFUSED: `AccessDenied: The caller's session does not carry a workload identity.` |
+| Verify against the OIDC key set | Valid signature, issuer, audience and expiry |
+| Verify against the SPIFFE bundle | Valid. The bundle holds the same signing key, marked `use: jwt-svid` |
+| Tampered signature | Rejected (`InvalidSignatureError`) |
+| Wrong audience | Rejected (`InvalidAudienceError`) |
+| `sub` claim | `spiffe://o-nj2jt8l1ak.aws.internal/339712707840/us-east-1/bedrock-agentcore/runtime/acp_lab_wi_demo/<runtime-id>`, matching the agent's identity pattern |
+| Lifetime and claims | 60 seconds; `aud`, `exp`, `iat`, `iss`, `jti`, `sub` |
+
+**What this adds to the finding.** The plain role credentials can't get
+a JWT-SVID, so outside AWS they can't pass as the agent. Inside AWS, as
+`verify` showed, the same plain credentials can still read anything the
+role's own policy allows. The identity is enforced where something asks
+for the SVID, and is optional everywhere else unless a Deny makes it
+required.
+
+**Not tested in the lab:**
+- **X.509-SVIDs.** The lab's provider has only JWT signers (RS256 and
+  ES384) and no X.509 signer, so an X.509-SVID request would be expected
+  to fail.
+- **SPIFFE federation.** A self-hosted SPIRE deployment could add the
+  provider's bundle URL as a federated trust domain and accept these
+  tokens. The bundle's format suggests this would work, but it hasn't
+  been tried.
+
 **Things to know:**
 - **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't
   remove the demo (`down.ps1` warns if it's still deployed). Run

@@ -69,8 +69,31 @@ def _key_info(creds):
     return {"access_key_id": frozen.access_key, "credential_method": getattr(creds, "method", None)}
 
 
+def _request_jwt_svid(session, audience):
+    """Ask STS for a JWT-SVID: the SPIFFE credential an agent shows to services
+    OUTSIDE AWS (an MCP server, your own API, a service mesh). AWS documents that this
+    works only on a role session that carries a workload identity, so the plain
+    execution-role session is expected to be refused. The token is returned to the
+    caller only so wi_demo.py can verify it locally: 60 seconds is the shortest
+    lifetime STS allows, and the audience is a lab-only .invalid name."""
+    try:
+        resp = session.client("sts", region_name=REGION).get_web_identity_token(
+            TokenType="JWT_SVID", SigningAlgorithm="RS256", Audience=[audience], DurationSeconds=60)
+        return {"result": "ISSUED", "token": resp["WebIdentityToken"], "expiration": str(resp["Expiration"])}
+    except ClientError as e:
+        err = e.response.get("Error", {})
+        return {"result": "REFUSED", "error_code": err.get("Code"), "message": (err.get("Message") or "")[:300]}
+
+
 @app.entrypoint
 def handler(payload, context):
+    # JWT-SVID request only: skip the S3 reads.
+    if isinstance(payload, dict) and payload.get("jwt_svid"):
+        audience = payload["jwt_svid"]["audience"]
+        return {
+            "with_identity": _request_jwt_svid(boto3.Session(region_name=REGION), audience),
+            "without_identity": _request_jwt_svid(_session_without_identity, audience),
+        }
     # Created inside the handler, after the SDK import, so it uses the
     # identity-bearing credentials the SDK obtained for this request.
     s3_with_identity = boto3.client("s3", region_name=REGION)
