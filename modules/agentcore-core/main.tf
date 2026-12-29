@@ -106,7 +106,10 @@ resource "aws_s3_object" "runtime_agent_code" {
   bucket = aws_s3_bucket.artifacts.id
   key    = "runtime-agent/${data.archive_file.runtime_agent.output_md5}.zip"
   source = data.archive_file.runtime_agent.output_path
-  etag   = data.archive_file.runtime_agent.output_md5
+  # source_hash, not etag: the zip is large enough that S3 stores it as a
+  # multipart upload, whose ETag ("<md5>-<parts>") never equals the file's
+  # MD5. Comparing against etag made every plan show a spurious update.
+  source_hash = data.archive_file.runtime_agent.output_md5
 }
 
 # ----------------------------------------------------------------------------
