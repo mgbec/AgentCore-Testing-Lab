@@ -38,6 +38,8 @@ USAGE (from the repo root)
   python scripts/workload_identity/wi_demo.py cloudtrail       # independent check 3
   python scripts/workload_identity/wi_demo.py keys             # diagnostic: where each credential comes from
   python scripts/workload_identity/wi_demo.py jwt-svid         # SPIFFE side: get and verify a JWT-SVID
+  python scripts/workload_identity/wi_demo.py add-agent        # create a second agent (shares template and role)
+  python scripts/workload_identity/wi_demo.py two-agents       # do the two agents get different identities?
   python scripts/workload_identity/wi_demo.py teardown
 
 State (names/ARNs of what was created) is kept in
@@ -69,6 +71,7 @@ AGENT_SRC = HERE / "agent"
 BUILD_DIR = REPO_ROOT / ".build" / "wi_demo_agent"
 
 RUNTIME_NAME = "acp_lab_wi_demo"  # runtime names can't contain hyphens
+SECOND_RUNTIME_NAME = "acp_lab_wi_demo_b"  # used by add-agent / two-agents
 ROLE_NAME = "acp-lab-wi-demo-runtime"
 TEMPLATE_NAME = "acp-lab-wi-demo"
 PROTECTED_KEY = "protected/secret.txt"
@@ -728,6 +731,104 @@ def cmd_jwt_svid(args):
         print("  UNEXPECTED: one of the results above isn't what this check expects.")
 
 
+def cmd_add_agent(args):
+    """Create a SECOND demo Runtime (acp_lab_wi_demo_b) sharing the first one's template, role,
+    bucket and code. Used by two-agents to test whether each agent gets its own identity."""
+    state = load_state()
+    if not state.get("runtime_id"):
+        sys.exit("No demo runtime in state. Run setup first.")
+    if state.get("second_runtime_id"):
+        sys.exit("The second agent already exists (see status).")
+    c = clients(state["region"])
+    listing = c["s3"].list_objects_v2(Bucket=state["bucket"], Prefix="code/").get("Contents", [])
+    if not listing:
+        sys.exit("The first agent's code isn't in the bucket. Run teardown, then setup.")
+    code_key = listing[0]["Key"]
+    rt = c["ctl"].create_agent_runtime(
+        agentRuntimeName=SECOND_RUNTIME_NAME,
+        description="AgentCore pentest lab: second workload identity demo agent (created by wi_demo.py).",
+        agentRuntimeArtifact={"codeConfiguration": {
+            "code": {"s3": {"bucket": state["bucket"], "prefix": code_key}},
+            "runtime": "PYTHON_3_13", "entryPoint": ["main.py"]}},
+        roleArn=state["role_arn"],
+        networkConfiguration={"networkMode": "PUBLIC"},
+        protocolConfiguration={"serverProtocol": "HTTP"},
+        platformVersion="V2",
+        environmentVariables={"WI_DEMO_BUCKET": state["bucket"], "WI_DEMO_KEY": PROTECTED_KEY},
+        workloadIdentityTemplateArn=state["template_arn"],
+        tags=TAGS,
+    )
+    state["second_runtime_id"], state["second_runtime_arn"] = rt["agentRuntimeId"], rt["agentRuntimeArn"]
+    save_state(state)
+    log(f"second runtime: {rt['agentRuntimeArn']} -- waiting for READY")
+    wait_runtime(c["ctl"], rt["agentRuntimeId"])
+    log("second agent ready. Next: python scripts/workload_identity/wi_demo.py two-agents")
+
+
+def _jwt_sub(token):
+    """The sub claim of a JWT, read WITHOUT verifying it (the jwt-svid check does the verifying)."""
+    import base64
+    body = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["sub"]
+
+
+def cmd_two_agents(args):
+    """Test 6: do two agents get different identities, and does a policy tell them apart?
+
+    Both Runtimes share one template and one execution role. Step 1 compares the two agents'
+    SPIFFE subjects (from a JWT-SVID each requests). Step 2 changes the bucket policy through
+    three variants and records which agent can read the object in each. The original policy
+    is restored at the end.
+    """
+    import fnmatch
+    state = load_state()
+    if not state.get("second_runtime_arn"):
+        sys.exit("No second agent. Run add-agent first.")
+    c = clients(state["region"])
+    first = {"runtime_arn": state["runtime_arn"]}
+    second = {"runtime_arn": state["second_runtime_arn"]}
+
+    print("\n  Step 1: do the two agents get different SPIFFE identities?")
+    subs = {}
+    for label, target in (("A (acp_lab_wi_demo)", first), ("B (acp_lab_wi_demo_b)", second)):
+        res = invoke_agent(c, target, payload={"jwt_svid": {"audience": JWT_AUDIENCE}})
+        w = res.get("with_identity", {})
+        if w.get("result") != "ISSUED":
+            sys.exit(f"  Agent {label}: token request failed: {w.get('error_code')}: {w.get('message')}")
+        subs[label] = _jwt_sub(w["token"])
+        print(f"    agent {label}\n      sub = {subs[label]}")
+    a_sub, b_sub = subs.values()
+    print(f"    subjects differ: {a_sub != b_sub}")
+
+    broad = state["subject_pattern"].rsplit("/runtime/", 1)[0] + "/runtime/*"
+    variants = [
+        ("vulnerable (Allow only)", "vulnerable", state["subject_pattern"]),
+        ("safe, pattern names agent A only", "safe", state["subject_pattern"]),
+        ("safe, pattern ends /runtime/*", "safe", broad),
+    ]
+    print("\n  Step 2: which agent can read the object under each bucket policy?")
+    print(f"    {'bucket policy':36} {'A with id':10} {'A no id':9} {'B with id':10} {'B no id':9}")
+    original = (state["mode"], state["subject_pattern"])
+    try:
+        for name, mode, pattern in variants:
+            put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
+                mode, state["bucket"], state["role_arn"], pattern, state["provider_arn"]),
+                iam=c["iam"], role_name=state["role_name"])
+            time.sleep(15)  # let the new policy take effect
+            ra, rb = invoke_agent(c, first), invoke_agent(c, second)
+            print(f"    {name:36} {ra['with_identity']['result']:10} {ra['without_identity']['result']:9} "
+                  f"{rb['with_identity']['result']:10} {rb['without_identity']['result']:9}")
+    finally:
+        put_bucket_policy(c["s3"], state["bucket"], bucket_policy(
+            original[0], state["bucket"], state["role_arn"], original[1], state["provider_arn"]),
+            iam=c["iam"], role_name=state["role_name"])
+        log(f"restored bucket policy: {original[0]}")
+    print(f"\n  Pattern for agent A : {state['subject_pattern']}")
+    print(f"    matches B's subject: {fnmatch.fnmatchcase(b_sub, state['subject_pattern'])}")
+    print(f"  Broad pattern        : {broad}")
+    print(f"    matches A / B      : {fnmatch.fnmatchcase(a_sub, broad)} / {fnmatch.fnmatchcase(b_sub, broad)}")
+
+
 def cmd_set_mode(args):
     state = load_state()
     if not state.get("bucket"):
@@ -768,6 +869,17 @@ def cmd_teardown(args):
 
     # Order matters: delete the runtime BEFORE its template. Deleting a template
     # first makes every invocation of a runtime that uses it fail.
+    if state.get("second_runtime_id"):
+        try:
+            c["ctl"].delete_agent_runtime(agentRuntimeId=state["second_runtime_id"])
+            log("deleting second runtime ...")
+            wait_runtime(c["ctl"], state["second_runtime_id"], want="DELETED")
+        except ClientError as e:
+            if not gone(e):
+                raise
+        state.pop("second_runtime_id"), state.pop("second_runtime_arn", None)
+        save_state(state)
+        log("second runtime deleted")
     if state.get("runtime_id"):
         try:
             c["ctl"].delete_agent_runtime(agentRuntimeId=state["runtime_id"])
@@ -834,12 +946,14 @@ def main():
     k = sub.add_parser("keys", help="test 4: match the agent's own credential key IDs against CloudTrail")
     k.add_argument("--wait", type=int, default=0,
                    help="minutes to poll CloudTrail for a match (default 0: a match was never found when tested)")
+    sub.add_parser("add-agent", help="create a second demo agent sharing the first one's template and role")
+    sub.add_parser("two-agents", help="test 6: compare the two agents' identities and what each policy lets through")
     sub.add_parser("status", help="show what's deployed")
     sub.add_parser("teardown", help="delete everything setup created, in a safe order")
     args = p.parse_args()
     {"setup": cmd_setup, "verify": cmd_verify, "set-mode": cmd_set_mode,
      "wrong-identity": cmd_wrong_identity, "cloudtrail": cmd_cloudtrail, "keys": cmd_keys,
-     "jwt-svid": cmd_jwt_svid,
+     "jwt-svid": cmd_jwt_svid, "add-agent": cmd_add_agent, "two-agents": cmd_two_agents,
      "status": cmd_status, "teardown": cmd_teardown}[args.command](args)
 
 

@@ -1020,6 +1020,60 @@ required.
   tokens. The bundle's format suggests this would work, but it hasn't
   been tried.
 
+### Two agents: separate identities, and what a policy does with them
+
+Does a second agent get its own identity, and can a bucket policy tell the
+two apart? `add-agent` creates a second Runtime (`acp_lab_wi_demo_b`) that
+shares the first one's template, execution role, bucket and code.
+`two-agents` then runs both steps below and restores your bucket policy
+afterwards.
+
+```powershell
+python scripts/workload_identity/wi_demo.py add-agent    # ~5 minutes
+python scripts/workload_identity/wi_demo.py two-agents
+```
+
+**Step 1: different identities.** Each agent requests a JWT-SVID and the
+script reads its `sub` claim. Verified live: the two subjects differ in the
+last two segments, the Runtime's name and its generated ID.
+
+| Agent | `sub` (after `.../bedrock-agentcore/runtime/`) |
+|---|---|
+| A | `acp_lab_wi_demo/acp_lab_wi_demo-WWukrdAFsS` |
+| B | `acp_lab_wi_demo_b/acp_lab_wi_demo_b-1uCgvrDZBE` |
+
+The two Runtimes share one template and one role, so the identity comes
+from the Runtime, not from the template or the role.
+
+**Step 2: which agent can read the object.** The script applies three bucket
+policies in turn and invokes both agents under each:
+
+| Bucket policy | A with identity | A without | B with identity | B without |
+|---|---|---|---|---|
+| `vulnerable`: Allow only | ALLOWED | ALLOWED | ALLOWED | ALLOWED |
+| `safe`, pattern names agent A only | ALLOWED | DENIED | **DENIED** | DENIED |
+| `safe`, pattern ends in `/runtime/*` | ALLOWED | DENIED | **ALLOWED** | DENIED |
+
+What this shows:
+- With the safe policy and a pattern naming agent A, agent B is denied even
+  though it has a valid identity from the same provider, template and role.
+  This is the isolation the identity is meant to give.
+- Under the vulnerable policy, B reads the object too. The role's own policy
+  grants access, so naming A in the Allow restricts nothing, for B or for
+  anyone else using the role.
+- A subject pattern ending in `/runtime/*` lets every agent in the account
+  through, with the safe Denies in place. The Denies only check that the
+  pattern matches, so a wide pattern gives wide access.
+
+**Not tested:** revoking one agent while the other keeps working (only the
+bucket policy was changed, not either agent), a multi-agent workflow where
+one agent calls another (CloudTrail's `onBehalfOf` showed only each agent's
+own identity, and no field linking a caller to a callee was looked for),
+and whether identities differ per instance or process. AWS ties the
+identity to the Runtime, so every invocation of agent A, in a new microVM
+each time, carried the same `sub`. Teardown deletes the second Runtime
+first, but that path hasn't been run with it deployed.
+
 **Things to know:**
 - **Teardown is separate.** `terraform destroy` and `scripts/down.ps1` don't
   remove the demo (`down.ps1` warns if it's still deployed). Run
